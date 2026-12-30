@@ -1,7 +1,7 @@
 # ADR: TeacherHelper 2.0.0 na Neonie (pilotaż)
 
 **Data:** 2026-12-30
-**Status:** zaakceptowany (2026-12-30, właściciel zaakceptował commit 45832eb)
+**Status:** zaakceptowany (2026-12-30, właściciel zaakceptował commit 45832eb); przygotowanie produkcji rozpoczęte 2026-12-31, przełączenie czeka na bramki z [planu przełączenia](../../superpowers/plans/2026-12-31-neon-production-cutover.md)
 **Zastępuje po akceptacji przełączenia:** [supabase-auth.md](supabase-auth.md), [supabase-storage.md](supabase-storage.md)
 
 ## Kontekst
@@ -30,13 +30,22 @@ Brak przełącznika oznacza, że wycofanie to powrót do ostatniego tagu sprzed 
 
 - Supabase i obecne wdrożenie (Vercel, Render) pozostają działające i niezmienione do jawnej zgody właściciela na przełączenie.
 - Gałąź 2.0.0 nie trafia na `main` bez tej zgody (deploy z `main` jest automatyczny).
-- Testy pilotażu tylko lokalnie (`127.0.0.1:18080` i `:8080`) z bazą Neon; bez preview na Render lub Vercel.
+- Testy pilotażu tylko lokalnie (`127.0.0.1:18080` i `:8080`) z bazą Neon. Uwaga (2026-12-31): Vercel automatycznie buduje Preview każdej gałęzi, więc pushe `feature/neon-pilot` mają podglądy; bez `VITE_NEON_AUTH_URL` logowanie jest w nich niedostępne. Render nie buduje podglądów.
+- Po przełączeniu: wycofanie przez Rollback w Render, Promote poprzedniego deploymentu w Vercel i `git revert` merge commita; dane utworzone w Neon po przełączeniu przepadają.
+
+## Produkcja (decyzje 2026-12-31)
+
+- **Dane:** produkcja na Neon startuje od zera; konta i materiały z Supabase nie są migrowane. Supabase zostaje nietknięty jako archiwum. Przed przełączeniem właściciel potwierdza, że nikt obcy realnie nie korzysta z aplikacji.
+- **Google:** własny klient OAuth z opublikowanym ekranem zgody zamiast wspólnej aplikacji Neon (Neon: „Don't use the Neon Google client for your production apps”).
+- **Gałąź:** istniejąca domyślna gałąź `production` (`br-late-glade-bgq0ahuq`), po akceptacji listy akcji P1–P5.
+- **Merge = wdrożenie produkcji** (Auto-Deploy z `main`); kolejność kroków, test dymny i wycofanie w [planie przełączenia](../../superpowers/plans/2026-12-31-neon-production-cutover.md).
+- **RODO / USA:** otwarte; przełączenie czeka na decyzję właściciela.
 
 ## Ryzyka przyjęte przez właściciela (2026-12-30)
 
 - **Jurysdykcja USA:** właściciel akceptuje, że dane przechowuje spółka amerykańska (Neon/Databricks), mimo regionu Frankfurt. To decyzja biznesowa, **nie ocena prawna**. Przy danych nauczycieli objętych RODO warto wykonać ocenę prawną (DPA, SCC) przed produkcją.
 - **Brak automatycznych kopii zapasowych** na planie Free: przyjęte.
-- **Wspólna aplikacja OAuth Neon:** Neon przeznacza ją tylko do developmentu i testów przedprodukcyjnych (ekran zgody nie pokazuje TeacherHelper). Przed przełączeniem produkcji do ponownej oceny: własny klient Google i opublikowany ekran zgody.
+- **Wspólna aplikacja OAuth Neon:** Neon przeznacza ją tylko do developmentu i testów przedprodukcyjnych (ekran zgody nie pokazuje TeacherHelper). Rozstrzygnięte 2026-12-31: produkcja używa własnego klienta Google.
 - **Cold start** planu Free (scale-to-zero): akceptowany.
 
 ## Weryfikacja w Fazie 1
