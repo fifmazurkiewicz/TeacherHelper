@@ -1,7 +1,7 @@
 # ADR: TeacherHelper 2.0.0 na Neonie (pilotaż)
 
 **Data:** 2026-12-30
-**Status:** zaakceptowany (2026-12-30, właściciel zaakceptował commit 45832eb); przygotowanie produkcji rozpoczęte 2026-12-31, przełączenie in-place czeka na bramki z [planu przełączenia](../../superpowers/plans/2026-12-31-neon-production-cutover.md)
+**Status:** zaakceptowany (2026-12-30, właściciel zaakceptował commit 45832eb); przygotowanie produkcji rozpoczęte 2026-12-31, przełączenie czeka na „merguj” właściciela ([plan przełączenia](../../superpowers/plans/2026-12-31-neon-production-cutover.md))
 **Zastępuje po akceptacji przełączenia:** [supabase-auth.md](supabase-auth.md), [supabase-storage.md](supabase-storage.md)
 
 ## Kontekst
@@ -37,10 +37,10 @@ Brak przełącznika oznacza, że wycofanie to powrót do ostatniego tagu sprzed 
 
 - **Dane:** produkcja na Neon startuje od zera; konta i materiały z Supabase nie są migrowane. Supabase zostaje nietknięty jako archiwum. Przed przełączeniem właściciel potwierdza, że nikt obcy realnie nie korzysta z aplikacji.
 - **Google:** własny klient OAuth z opublikowanym ekranem zgody zamiast wspólnej aplikacji Neon (Neon: „Don't use the Neon Google client for your production apps”).
-- **Gałąź:** istniejąca domyślna gałąź `production` (`br-late-glade-bgq0ahuq`), po akceptacji listy akcji P1–P5.
+- **Gałąź:** istniejąca domyślna gałąź `production` (`br-late-glade-bgq0ahuq`); P1–P5 wykonane 2026-12-31 po akceptacji właściciela.
 - **Merge = wdrożenie produkcji** (Auto-Deploy z `main`); kolejność kroków, test dymny i wycofanie w [planie przełączenia](../../superpowers/plans/2026-12-31-neon-production-cutover.md).
 - **RODO / USA (2026-12-31):** właściciel przyjmuje ryzyko przechowywania danych przez spółkę amerykańską (Neon/Databricks, region Frankfurt) **bez dodatkowych kroków** (bez osobnej oceny DPA/SCC przed startem). To decyzja biznesowa właściciela, **nie ocena prawna**.
-- **Wariant przełączenia:** in-place — zmiana zmiennych na istniejących usługach Render i Vercel, potem merge do `main` jako ostatni krok, po osobnym „merguj” właściciela.
+- **Wariant przełączenia (uproszczony 2026-12-31):** nikt realnie nie korzysta z produkcji, więc merge do `main` po „merguj” właściciela; backend na nowej usłudze na nowym koncie Render, stara usługa do zawieszenia; frontend na istniejącym projekcie Vercel. Gałąź Neon `production` przygotowana (P1–P5).
 
 ## Ryzyka przyjęte przez właściciela (2026-12-30)
 
