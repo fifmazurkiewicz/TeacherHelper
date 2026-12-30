@@ -24,7 +24,6 @@ from teacher_helper.infrastructure.usage_limits import (
     sum_llm_cost_usd_month,
     user_llm_usage_month,
 )
-from teacher_helper.security import hash_password
 
 router = APIRouter(prefix="/v1/admin", tags=["admin"])
 
@@ -102,10 +101,6 @@ class UpdateUserRequest(BaseModel):
     llm_monthly_cost_limit_usd: float | None = Field(None, ge=0, le=100_000.0)
     role: str | None = None
     is_approved: bool | None = None
-
-
-class ResetPasswordRequest(BaseModel):
-    new_password: str = Field(min_length=8, max_length=128)
 
 
 def assert_can_set_approval(admin: UserORM, target: UserORM, is_approved: bool) -> None:
@@ -211,23 +206,6 @@ async def clear_user_llm_monthly_cost_limit(
     await session.commit()
     await session.refresh(target)
     return await _admin_user_response_with_usage(session, target)
-
-
-@router.post("/users/{user_id}/reset-password")
-async def reset_user_password(
-    session: DbSession,
-    admin: AdminUser,
-    user_id: UUID,
-    body: ResetPasswordRequest,
-    x_admin_key: str | None = Header(None, alias="X-Admin-Key"),
-) -> dict:
-    _check_admin_key(x_admin_key)
-    target = await session.get(UserORM, user_id)
-    if not target:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, detail="Użytkownik nie znaleziony")
-    target.hashed_password = hash_password(body.new_password)
-    await session.commit()
-    return {"status": "ok", "user_id": str(user_id), "message": "Hasło zostało zresetowane."}
 
 
 # ---------------------------------------------------------------------------

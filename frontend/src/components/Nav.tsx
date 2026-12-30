@@ -1,6 +1,6 @@
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { useCallback, useEffect, useState } from "react";
-import { api, setToken, type MonthlyLlmUsage } from "@/lib/api";
+import { api, signOut, type MonthlyLlmUsage } from "@/lib/api";
 import { ThemeToggle } from "./ThemeToggle";
 
 const links = [
@@ -50,7 +50,7 @@ export function Nav() {
   }, [pathname, refreshUsage]);
 
   function logout() {
-    void setToken(null).then(() => navigate("/login"));
+    void signOut().then(() => navigate("/login"));
   }
 
   const allLinks = isAdmin ? [...links, ...adminLinks] : links;

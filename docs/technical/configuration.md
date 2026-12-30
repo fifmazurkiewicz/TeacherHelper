@@ -5,6 +5,37 @@ Delta względem [design spec](../superpowers/specs/2026-08-28-migracja-na-standa
 
 Plik `.env` backendu wczytywany jest z **korzenia repozytorium** (nie z `backend/`).
 
+## 2.0.0 — Neon (pilotaż, [ADR](decisions/neon-2-0-0.md))
+
+Twarda wymiana Supabase na Neon. Wartości ustawia właściciel lokalnie; w repozytorium są tylko nazwy.
+
+### Backend — dodane
+
+| Zmienna | Opis |
+|---|---|
+| `NEON_AUTH_URL` | Adres Neon Auth (publiczny); `iss`/`aud` tokenów = jego origin |
+| `NEON_AUTH_JWKS_URL` | Opcjonalnie; domyślnie `{NEON_AUTH_URL}/.well-known/jwks.json` |
+| `NEON_API_KEY` | Sekret, tylko backend: usuwanie użytkownika Neon Auth przy usunięciu konta |
+| `NEON_PROJECT_ID`, `NEON_BRANCH_ID` | Projekt i gałąź z użytkownikami Neon Auth |
+| `NEON_API_BASE_URL` | Opcjonalnie; domyślnie `https://console.neon.tech/api/v2` |
+| `STORAGE_BACKEND` | `local` (dev) lub `neon` |
+| `NEON_STORAGE_ENDPOINT_URL` | Endpoint S3 gałęzi (path-style) |
+| `NEON_STORAGE_REGION` | Domyślnie `eu-central-1` |
+| `NEON_STORAGE_BUCKET` | Domyślnie `teacherhelper` |
+| `NEON_STORAGE_ACCESS_KEY_ID`, `NEON_STORAGE_SECRET_ACCESS_KEY` | Poświadczenie S3 (sekret) z zakresem `storage:read`/`storage:write` |
+
+### Frontend — dodane
+
+| Zmienna | Opis |
+|---|---|
+| `VITE_NEON_AUTH_URL` | Adres Neon Auth (publiczny) |
+
+### Usunięte w 2.0.0
+
+`SUPABASE_URL`, `SUPABASE_JWKS_URL`, `SUPABASE_JWT_AUDIENCE`, `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_STORAGE_BUCKET`, `STORAGE_BACKEND=supabase`, `JWT_EXPIRE_HOURS`, `ADMIN_SEED_EMAIL`, `ADMIN_SEED_PASSWORD`, `ADMIN_SEED_DISPLAY_NAME`, `SKIP_ADMIN_SEED` (seed nic nie robi), `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`. `JWT_SECRET` i `JWT_ALGORITHM` zostają wyłącznie do tokenów potwierdzeń zasobów.
+
+`DATABASE_URL` (`+asyncpg`) i `DATABASE_URL_SYNC` (`+psycopg`) wskazują gałąź Neon (`pilot`).
+
 ## ADDED (migracja na standard)
 
 ### Backend

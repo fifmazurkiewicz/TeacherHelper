@@ -1,7 +1,7 @@
 # ADR: TeacherHelper 2.0.0 na Neonie (pilotaż)
 
 **Data:** 2026-12-30
-**Status:** proponowany (Faza 0, czeka na akceptację właściciela)
+**Status:** zaakceptowany (2026-12-30, właściciel zaakceptował commit 45832eb)
 **Zastępuje po akceptacji przełączenia:** [supabase-auth.md](supabase-auth.md), [supabase-storage.md](supabase-storage.md)
 
 ## Kontekst

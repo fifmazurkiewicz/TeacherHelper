@@ -1,5 +1,4 @@
 import { useEffect, useState } from "react";
-import { PasswordField } from "@/components/PasswordField";
 import { api } from "@/lib/api";
 
 type AdminUser = {
@@ -41,8 +40,6 @@ export default function AdminUsersPage() {
   const [editRpm, setEditRpm] = useState("");
   const [editingCostId, setEditingCostId] = useState<string | null>(null);
   const [editCostLimit, setEditCostLimit] = useState("");
-  const [resetPwId, setResetPwId] = useState<string | null>(null);
-  const [newPassword, setNewPassword] = useState("");
   const [busy, setBusy] = useState(false);
 
   function reload() {
@@ -152,29 +149,6 @@ export default function AdminUsersPage() {
       });
       setSuccess("Rola zaktualizowana.");
       reload();
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Błąd");
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function resetPassword(userId: string) {
-    if (!newPassword || newPassword.length < 8) {
-      setError("Hasło musi mieć min. 8 znaków.");
-      return;
-    }
-    setError(null);
-    setSuccess(null);
-    setBusy(true);
-    try {
-      await api(`/v1/admin/users/${userId}/reset-password`, {
-        method: "POST",
-        json: { new_password: newPassword },
-      });
-      setResetPwId(null);
-      setNewPassword("");
-      setSuccess("Hasło zresetowane.");
     } catch (e) {
       setError(e instanceof Error ? e.message : "Błąd");
     } finally {
@@ -381,40 +355,7 @@ export default function AdminUsersPage() {
                         Limit kosztu
                       </button>
                     )}
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setResetPwId(resetPwId === u.id ? null : u.id);
-                        setNewPassword("");
-                      }}
-                      className="text-left text-xs text-ink-600 hover:underline dark:text-paper-400"
-                    >
-                      Reset hasła
-                    </button>
                   </div>
-                  {resetPwId === u.id && (
-                    <div className="mt-2 flex flex-col gap-2">
-                      <PasswordField
-                        key={u.id}
-                        ariaLabel={`Nowe hasło dla ${u.email}`}
-                        value={newPassword}
-                        onChange={setNewPassword}
-                        minLength={8}
-                        autoComplete="new-password"
-                        placeholder="Nowe hasło (min. 8 zn.)"
-                        compact
-                        fieldWrapperClassName="w-full"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => void resetPassword(u.id)}
-                        disabled={busy}
-                        className="self-start text-xs text-red-600 hover:underline dark:text-red-400"
-                      >
-                        Resetuj
-                      </button>
-                    </div>
-                  )}
                 </td>
               </tr>
             ))}

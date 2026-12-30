@@ -4,7 +4,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any
 from uuid import UUID, uuid4
 
-from jose import JWTError, jwt
+import jwt
 
 from teacher_helper.config import get_settings
 
@@ -62,7 +62,7 @@ def verify_resource_confirmation_token(
         if payload.get("rid") != str(resource_id):
             return False
         return True
-    except JWTError:
+    except jwt.PyJWTError:
         return False
 
 
@@ -107,5 +107,5 @@ def verify_project_creation_token(token: str, *, user_id: UUID) -> tuple[bool, s
         desc_raw = payload.get("pd")
         desc = str(desc_raw).strip() if desc_raw not in (None, "") else None
         return True, name, desc
-    except JWTError:
+    except jwt.PyJWTError:
         return False, "", None

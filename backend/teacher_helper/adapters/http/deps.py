@@ -14,8 +14,7 @@ from teacher_helper.config import get_settings, parse_admin_emails
 from teacher_helper.infrastructure.db.models import UserORM, UserRole
 from teacher_helper.infrastructure.db.session import async_session_factory
 from teacher_helper.infrastructure.resend_mail import notify_pending_account
-from teacher_helper.security import decode_user_id
-from teacher_helper.security.supabase_jwt import extract_user_id_from_payload, verify_supabase_access_token
+from teacher_helper.security.neon_auth_jwt import extract_user_id_from_payload, verify_neon_access_token
 
 security = HTTPBearer(auto_error=False)
 
@@ -115,32 +114,21 @@ async def get_current_user(
     if creds is None or creds.scheme.lower() != "bearer":
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, detail="Wymagany nagłówek Authorization: Bearer")
 
-    token = creds.credentials
-    s = get_settings()
-
-    if s.supabase_url:
-        payload = await verify_supabase_access_token(token)
-        if payload is None:
-            raise HTTPException(status.HTTP_401_UNAUTHORIZED, detail="Nieprawidłowy token Supabase")
-        uid = extract_user_id_from_payload(payload)
-        email = payload.get("email")
-        if isinstance(email, str):
-            user, created = await _ensure_user_profile(session, uid, email)
-        else:
-            user = await session.get(UserORM, uid)
-            if user is None:
-                raise HTTPException(status.HTTP_401_UNAUTHORIZED, detail="Profil użytkownika nie istnieje")
-        await session.commit()
-        if email and created:
-            await _notify_new_pending_account(session, user)
-        return user
-
-    uid = decode_user_id(token)
-    if uid is None:
+    payload = await verify_neon_access_token(creds.credentials)
+    if payload is None:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, detail="Nieprawidłowy token")
-    user = await session.get(UserORM, uid)
-    if user is None:
-        raise HTTPException(status.HTTP_401_UNAUTHORIZED, detail="Użytkownik nie istnieje")
+    uid = extract_user_id_from_payload(payload)
+    email = payload.get("email")
+    if isinstance(email, str):
+        user, created = await _ensure_user_profile(session, uid, email)
+    else:
+        user = await session.get(UserORM, uid)
+        created = False
+        if user is None:
+            raise HTTPException(status.HTTP_401_UNAUTHORIZED, detail="Profil użytkownika nie istnieje")
+    await session.commit()
+    if created:
+        await _notify_new_pending_account(session, user)
     return user
 
 

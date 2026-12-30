@@ -137,17 +137,18 @@ async def export_my_data(session: DbSession, user: ApprovedUser) -> StreamingRes
     return StreamingResponse(output, media_type="application/zip", headers=headers)
 
 
-async def _delete_supabase_identity(user_id: UUID) -> None:
+def _neon_identity_delete_url(user_id: UUID) -> str:
+    """Adres Neon API do usunięcia użytkownika Neon Auth; 503, gdy brakuje konfiguracji."""
     settings = get_settings()
-    if not settings.supabase_url:
-        return
-    if not settings.supabase_service_role_key:
+    if not (settings.neon_api_key and settings.neon_project_id and settings.neon_branch_id):
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, detail="Usuwanie konta jest chwilowo niedostępne")
-    url = f"{settings.supabase_url.rstrip('/')}/auth/v1/admin/users/{user_id}"
-    headers = {
-        "Authorization": f"Bearer {settings.supabase_service_role_key}",
-        "apikey": settings.supabase_service_role_key,
-    }
+    base = settings.neon_api_base_url.rstrip("/")
+    return f"{base}/projects/{settings.neon_project_id}/branches/{settings.neon_branch_id}/auth/users/{user_id}"
+
+
+async def _delete_neon_identity(url: str) -> None:
+    # Operacja nieodwracalna i nieidempotentna po stronie Neon: jedno wywołanie, bez ponowień.
+    headers = {"Authorization": f"Bearer {get_settings().neon_api_key}", "Accept": "application/json"}
     async with httpx.AsyncClient(timeout=30.0) as client:
         response = await client.delete(url, headers=headers)
     if response.status_code not in (200, 204, 404):
@@ -160,6 +161,7 @@ async def delete_my_account(session: DbSession, user: ApprovedUser, body: Accoun
         raise HTTPException(status.HTTP_400_BAD_REQUEST, detail=f'Wpisz dokładnie: {DELETE_CONFIRMATION}')
 
     await _ensure_no_active_generation(session, user.id)
+    identity_url = _neon_identity_delete_url(user.id)
     files = list((await session.scalars(select(FileAssetORM).where(FileAssetORM.user_id == user.id))).all())
     storage = get_storage()
     for file_row in files:
@@ -168,7 +170,7 @@ async def delete_my_account(session: DbSession, user: ApprovedUser, body: Accoun
         except Exception as exc:
             raise HTTPException(status.HTTP_502_BAD_GATEWAY, detail=f"Nie udało się usunąć pliku {file_row.name}") from exc
 
-    await _delete_supabase_identity(user.id)
+    await _delete_neon_identity(identity_url)
     await session.execute(delete(UserORM).where(UserORM.id == user.id))
     await session.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)

@@ -64,20 +64,29 @@ class Settings(BaseSettings):
     database_url: str = "postgresql+asyncpg://postgres:postgres@localhost:5432/teacher"
     database_url_sync: str = "postgresql+psycopg://postgres:postgres@localhost:5432/teacher"
 
-    # --- JWT (legacy dev — produkcja: Supabase Auth) ---
+    # --- Tokeny potwierdzeń zasobów (HS256, podpisywane przez backend) ---
     jwt_secret: str = "change-me-in-production-use-openssl-rand"
     jwt_algorithm: str = "HS256"
-    jwt_expire_hours: int = 168
 
-    # --- Supabase Auth (produkcja) ---
-    supabase_url: str | None = None
-    supabase_jwks_url: str | None = None
-    supabase_jwt_audience: str = "authenticated"
-    supabase_service_role_key: str | None = None
-    supabase_storage_bucket: str = "teacherhelper"
+    # --- Neon Auth (Managed Better Auth, logowanie tylko przez Google) ---
+    # NEON_AUTH_URL — adres Auth z konsoli Neon (np. https://ep-….neonauth….aws.neon.tech/neondb/auth)
+    neon_auth_url: str | None = None
+    # NEON_AUTH_JWKS_URL — opcjonalnie; domyślnie {NEON_AUTH_URL}/.well-known/jwks.json
+    neon_auth_jwks_url: str | None = None
+    # Usuwanie konta (RODO): Neon API, gałąź z użytkownikami Neon Auth
+    neon_api_key: str | None = None
+    neon_api_base_url: str = "https://console.neon.tech/api/v2"
+    neon_project_id: str | None = None
+    neon_branch_id: str | None = None
 
     # --- Storage plików ---
-    storage_backend: Literal["local", "supabase"] = "local"
+    # local — dysk (tylko dev); neon — Neon Object Storage (S3, path-style)
+    storage_backend: Literal["local", "neon"] = "local"
+    neon_storage_endpoint_url: str | None = None
+    neon_storage_region: str = "eu-central-1"
+    neon_storage_bucket: str = "teacherhelper"
+    neon_storage_access_key_id: str | None = None
+    neon_storage_secret_access_key: str | None = None
     storage_root: Path = Path("data/storage")
 
     # --- Retencja danych operacyjnych (treści użytkownika pozostają do ręcznego usunięcia/konta) ---
@@ -256,7 +265,9 @@ class Settings(BaseSettings):
             "tavily_api_key",
             "elevenlabs_api_key",
             "veo_api_key",
-            "supabase_service_role_key",
+            "neon_api_key",
+            "neon_storage_access_key_id",
+            "neon_storage_secret_access_key",
         ):
             val = getattr(self, name)
             if isinstance(val, str):
