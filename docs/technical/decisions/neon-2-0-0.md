@@ -39,14 +39,21 @@ Brak przełącznika oznacza, że wycofanie to powrót do ostatniego tagu sprzed 
 - **Wspólna aplikacja OAuth Neon:** Neon przeznacza ją tylko do developmentu i testów przedprodukcyjnych (ekran zgody nie pokazuje TeacherHelper). Przed przełączeniem produkcji do ponownej oceny: własny klient Google i opublikowany ekran zgody.
 - **Cold start** planu Free (scale-to-zero): akceptowany.
 
-## Do zweryfikowania w Fazie 1 (nie zakładamy)
+## Weryfikacja w Fazie 1
 
-1. Czy `sub` jest zawsze UUID. Wszystkie `user_id` są typu UUID; jeśli nie, kolumna mapująca albo zmiana typu (przy starcie od zera tańsza).
-2. Czy w Neon Auth da się wyłączyć logowanie e-mail+hasło. Dokumentacja tego nie mówi; jeśli nie, backend i tak odrzuca tokeny bez `emailVerified`, a frontend nie pokazuje tej ścieżki. Ograniczanie rejestracji jest w Neon Auth dopiero zapowiadane, więc nadal chroni nas bramka `is_approved`.
-3. Kształt odpowiedzi `getSession()` (`session.token` kontra `access_token`; dokumentacja jest niespójna).
-4. Czy `DELETE` użytkownika usuwa też `neon_auth.session` i `neon_auth.account` (dokumentacja wspomina tylko `neon_auth.users_sync`) i jaki typ klucza API jest wymagany.
-5. Zgodność puli asyncpg z poolerem Neon i cold startem (timeouty, `pool_pre_ping`).
-6. Ciasteczka cross-origin (`credentials: 'include'`, Safari ITP) przy froncie na Vercel i Neon Auth w innej domenie.
+Sprawdzone na żywo na gałęzi `pilot` (2026-12-30, szczegóły w dzienniku akcji planu):
+
+1. **`sub` jest UUID:** `neon_auth.user.id` ma typ `uuid`, a API tworzy użytkowników z identyfikatorem UUID. Typ `users.id` zostaje.
+2. **E-mail+hasło da się wyłączyć:** `PATCH …/auth/email_and_password` z `enabled=false`; wyłączone na `pilot`. Backend nadal wymaga `emailVerified`.
+3. **Usuwanie użytkownika:** `DELETE …/auth/users/{id}` zwraca 204 i usuwa wiersz z `neon_auth.user`; `session` i `account` usuwają się kaskadowo; ponowne wywołanie zwraca 404 (traktowane jako już usunięte).
+4. **pgvector:** wersja 0.8.7 na Postgresie 18.7; indeks HNSW tworzy się z migracji.
+
+Otwarte do smoke testu z właścicielem:
+
+- Kształt `getSession()` sprawdzony w kodzie SDK `@neon/auth` 0.9.0 (`session.token` = JWT z nagłówka `set-auth-jwt`); do potwierdzenia przy pierwszym logowaniu Google.
+- Typ klucza API wymaganego przez backend do usuwania użytkownika (test T1 użył logowania właściciela w CLI).
+- Pula asyncpg z poolerem Neon i cold start.
+- Ciasteczka cross-origin przy froncie na innej domenie niż Neon Auth.
 
 ## Konsekwencje
 
