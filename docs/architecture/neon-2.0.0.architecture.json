@@ -1,0 +1,36 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "TeacherHelper 2.0.0 — Planned Architecture on Neon (pilot, not deployed)",
+    "output": "docs/architecture/neon-2.0.0.architecture.html",
+    "quality_profile": "showcase",
+    "repository": {"url": "https://github.com/fifmazurkiewicz/TeacherHelper.git", "revision": "1eb7c2257582d20912b252d6b59278a79da61e52", "link_mode": "local-only"}
+  },
+  "components": [
+    {"id": "teacher", "type": "external", "label": "Teacher", "sublabel": "browser, Google account", "pos": [40, 300], "size": [140, 60], "sources": [{"path": "README.md", "line": 1, "end_line": 5, "label": "product"}]},
+    {"id": "frontend", "type": "frontend", "label": "React Frontend", "sublabel": "Vite on Vercel, @neon/auth", "pos": [240, 300], "size": [165, 60], "sources": [{"path": "frontend/src/pages/LoginPage.tsx", "line": 40, "end_line": 75, "label": "sign-in (replaced)"}, {"path": "frontend/src/lib/api.ts", "line": 1, "end_line": 40, "label": "bearer token (replaced)"}]},
+    {"id": "api", "type": "backend", "label": "TeacherHelper API", "sublabel": "FastAPI on Render", "pos": [560, 300], "size": [175, 60], "sources": [{"path": "backend/teacher_helper/adapters/http/deps.py", "line": 111, "end_line": 145, "label": "token check + approval profile"}, {"path": "backend/teacher_helper/security/supabase_jwt.py", "line": 1, "end_line": 79, "label": "JWKS verifier (replaced)"}]},
+    {"id": "neonauth", "type": "security", "label": "Neon Auth", "sublabel": "Better Auth, Google only", "pos": [920, 130], "size": [190, 60], "sources": [{"path": "docs/technical/decisions/supabase-auth.md", "line": 1, "end_line": 26, "label": "superseded ADR"}]},
+    {"id": "neondb", "type": "database", "label": "Neon Postgres", "sublabel": "pgvector + HNSW, Alembic", "pos": [920, 300], "size": [190, 60], "sources": [{"path": "backend/migrations/versions/011_standard_deploy.py", "line": 1, "end_line": 40, "label": "pgvector migration"}]},
+    {"id": "storage", "type": "cloud", "label": "Neon Object Storage", "sublabel": "S3 path-style, presigned GET", "pos": [920, 470], "size": [190, 60], "sources": [{"path": "backend/teacher_helper/infrastructure/storage/supabase.py", "line": 1, "end_line": 68, "label": "adapter (replaced)"}, {"path": "backend/teacher_helper/infrastructure/storage/factory.py", "line": 1, "end_line": 23, "label": "STORAGE_BACKEND"}]},
+    {"id": "providers", "type": "external", "label": "AI and Media Providers", "sublabel": "OpenRouter, KIE, ElevenLabs", "pos": [240, 470], "size": [175, 60], "sources": [{"path": "README.md", "line": 12, "end_line": 28, "label": "integrations"}]}
+  ],
+  "boundaries": [
+    {"kind": "region", "label": "Neon project · aws-eu-central-1 · branch pilot", "wraps": ["neonauth", "neondb", "storage"]}
+  ],
+  "connections": [
+    {"from": "teacher", "to": "frontend", "label": "HTTPS", "variant": "emphasis"},
+    {"from": "frontend", "to": "api", "label": "Bearer JWT (EdDSA)", "variant": "emphasis"},
+    {"from": "frontend", "to": "neonauth", "label": "Google sign-in, session JWT", "fromSide": "top", "toSide": "top"},
+    {"from": "api", "to": "neonauth", "label": "JWKS verify", "fromSide": "top", "toSide": "left"},
+    {"from": "api", "to": "neondb", "label": "SQL + pgvector"},
+    {"from": "api", "to": "storage", "label": "put/get, presign", "fromSide": "bottom", "toSide": "left"},
+    {"from": "api", "to": "providers", "label": "orchestrated tools", "fromSide": "bottom", "toSide": "right"}
+  ],
+  "cards": [
+    {"dot": "rose", "title": "Access", "items": ["Only Google sign-in; no password or local registration", "Backend checks EdDSA signature, iss/aud = auth origin, exp, emailVerified", "Approval gate (is_approved) and admin role stay in the users table"]},
+    {"dot": "amber", "title": "Pilot limits", "items": ["Shared Neon dev Google OAuth app: re-evaluate before production", "Supabase and current deploy stay live until owner approves switch", "Free plan: scale-to-zero cold start, no automatic backups"]},
+    {"dot": "slate", "title": "Open checks", "items": ["Account deletion via Neon API branch endpoint (GDPR)", "sub must be a UUID to keep users.id type", "Whether email/password can be switched off in Neon Auth"]}
+  ]
+}
