@@ -3,6 +3,7 @@ from __future__ import annotations
 from functools import lru_cache
 from pathlib import Path
 from typing import Literal, Self
+from urllib.parse import parse_qs, parse_qsl, urlencode, urlsplit, urlunsplit
 
 from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -31,15 +32,38 @@ def uses_transaction_pooler(database_url: str) -> bool:
     return ":6543" in lower or "pooler" in lower
 
 
-def asyncpg_connect_args(database_url: str) -> dict[str, int]:
-    """PgBouncer transaction pooling breaks asyncpg prepared statements."""
+# libpq-only query params (Neon/Supabase strings) that asyncpg.connect() rejects.
+_LIBPQ_ONLY_PARAMS = ("sslmode", "channel_binding")
+
+
+def _libpq_ssl_mode(database_url: str) -> str | None:
+    query = parse_qs(urlsplit(database_url).query)
+    values = query.get("sslmode")
+    return values[0] if values else None
+
+
+def _strip_libpq_params(database_url: str) -> str:
+    parts = urlsplit(database_url)
+    if not parts.query:
+        return database_url
+    kept = [(k, v) for k, v in parse_qsl(parts.query, keep_blank_values=True) if k not in _LIBPQ_ONLY_PARAMS]
+    return urlunsplit(parts._replace(query=urlencode(kept)))
+
+
+def asyncpg_connect_args(database_url: str) -> dict[str, int | str]:
+    """PgBouncer transaction pooling breaks asyncpg prepared statements; sslmode → asyncpg `ssl`."""
+    args: dict[str, int | str] = {}
     if uses_transaction_pooler(database_url):
-        return {"statement_cache_size": 0}
-    return {}
+        args["statement_cache_size"] = 0
+    ssl_mode = _libpq_ssl_mode(database_url)
+    if ssl_mode and ssl_mode != "disable":
+        args["ssl"] = ssl_mode
+    return args
 
 
 def async_database_url(database_url: str) -> str:
-    """Disable SQLAlchemy-level prepared statement cache for Supavisor/PgBouncer."""
+    """URL for asyncpg: libpq-only params removed; SQLAlchemy prepared cache off behind poolers."""
+    database_url = _strip_libpq_params(database_url)
     if not uses_transaction_pooler(database_url):
         return database_url
     if "prepared_statement_cache_size=" in database_url:

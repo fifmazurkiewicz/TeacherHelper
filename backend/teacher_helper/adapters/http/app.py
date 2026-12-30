@@ -87,7 +87,7 @@ def create_app() -> FastAPI:
     s = get_settings()
     app = FastAPI(
         title=s.app_name,
-        version="0.3.0",
+        version="2.0.0",
         description="TeacherHelper — modularny monolit: auth, projekty, pliki, kontekst, czat z orchestracją modułów (tool calling).",
         docs_url="/docs" if s.openapi_docs else None,
         redoc_url="/redoc" if s.openapi_docs else None,

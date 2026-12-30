@@ -27,6 +27,8 @@ Pełna lista nazw zmiennych: [configuration.md](./configuration.md).
 2. Ustaw `NEON_AUTH_URL` (backend) i `VITE_NEON_AUTH_URL` (frontend). W Neon Auth dodaj zaufane domeny `http://127.0.0.1:18080` i `http://localhost:18080` i włącz Google (wspólna aplikacja deweloperska Neon).
 3. Dla plików w Neonie: `STORAGE_BACKEND=neon` i zmienne `NEON_STORAGE_*`; dla usuwania konta `NEON_API_KEY`, `NEON_PROJECT_ID`, `NEON_BRANCH_ID`.
 
+> **macOS (Apple Silicon):** znacznik platformy SQLAlchemy pomija `greenlet` dla `arm64`, więc `poetry install` go nie instaluje, a silnik async zgłasza „the greenlet library is required”. Doinstaluj lokalnie: `poetry run pip install greenlet`. CI i Render (Linux) nie są dotknięte.
+
 ## 2. Migracje
 
 ```bash

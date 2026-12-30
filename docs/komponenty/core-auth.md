@@ -17,8 +17,8 @@ Rejestracja, logowanie, sesje, przypisanie ról. Dostarcza tożsamość użytkow
 
 ## Zależności zewnętrzne (adaptery)
 
-- `python-jose` — JWT.
-- `bcrypt` — hashowanie haseł.
+- `PyJWT` (`cryptography`) — weryfikacja JWT Neon Auth (EdDSA) i tokenów potwierdzeń (HS256).
+- `httpx` — JWKS Neon Auth i Neon API (usuwanie użytkownika).
 
 ## Powiązania
 

@@ -36,9 +36,11 @@ Twarda wymiana Supabase na Neon. Wartości ustawia właściciel lokalnie; w repo
 
 `DATABASE_URL` (`+asyncpg`) i `DATABASE_URL_SYNC` (`+psycopg`) wskazują gałąź Neon (`pilot`).
 
-## ADDED (migracja na standard)
+## Historia: migracja na standard (2026-08, Supabase — zastąpione przez 2.0.0)
 
-### Backend
+#### ADDED (migracja na standard)
+
+#### Backend
 
 | Zmienna | Opis |
 |---|---|
@@ -56,7 +58,7 @@ Twarda wymiana Supabase na Neon. Wartości ustawia właściciel lokalnie; w repo
 | `SKIP_ADMIN_SEED` | `1` na produkcji — pomija seed admina |
 | `ADMIN_EMAILS` | Puste = bez auto-przypisania; np. `fifmazurkiewicz@gmail.com` — tylko te e-maile są adminem (Supabase Auth) |
 
-### Frontend (prefiks `VITE_`)
+#### Frontend (prefiks `VITE_`)
 
 | Zmienna | Opis |
 |---|---|
@@ -64,7 +66,7 @@ Twarda wymiana Supabase na Neon. Wartości ustawia właściciel lokalnie; w repo
 | `VITE_SUPABASE_ANON_KEY` | Klucz anon (publiczny) |
 | `VITE_API_URL` | Pełny URL API (prod); w dev opcjonalnie — domyślnie proxy `/th-api` |
 
-## REMOVED
+### REMOVED
 
 | Zmienna | Powód |
 |---|---|
@@ -76,7 +78,7 @@ Twarda wymiana Supabase na Neon. Wartości ustawia właściciel lokalnie; w repo
 | `JWT_ALGORITHM` | j.w. |
 | `JWT_EXPIRE_HOURS` | j.w. |
 
-## MODIFIED
+### MODIFIED
 
 | Zmienna | Lokalnie | Produkcja |
 |---|---|---|
@@ -96,7 +98,8 @@ Frontend (`frontend/.env`): `BACKEND_INTERNAL_URL`. Panel admina w SPA: rola adm
 |---|---|
 | Render (backend) | Dashboard → Environment — wszystkie backendowe + `DATABASE_URL` przez pooler |
 | Vercel (frontend) | `VITE_*` + ewentualnie build env |
-| Supabase | Auth providers (Google OAuth), Storage bucket, DB connection strings |
+| Neon (2.0.0) | Gałąź bazy, Neon Auth (Google, zaufane domeny, e-mail+hasło wyłączone), bucket, poświadczenia S3, klucz API |
+| Supabase (do przełączenia) | Auth providers (Google OAuth), Storage bucket, DB connection strings |
 
 Szczegóły wdrożenia: `.cursor/plans/2026-08-28-standard-deploy.md`.
 

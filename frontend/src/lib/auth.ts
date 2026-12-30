@@ -25,6 +25,7 @@ export async function signInWithGoogle(): Promise<void> {
   const { error } = await authClient.signIn.social({
     provider: "google",
     callbackURL: `${window.location.origin}/assistant`,
+    errorCallbackURL: `${window.location.origin}/login`,
   });
   if (error) throw new Error(error.message || "Błąd logowania Google");
 }

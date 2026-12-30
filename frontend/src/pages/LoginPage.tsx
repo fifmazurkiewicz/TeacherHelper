@@ -1,7 +1,7 @@
-import { useState } from "react";
-import { Link } from "react-router-dom";
+import { useEffect, useState } from "react";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { ThemeToggle } from "@/components/ThemeToggle";
-import { isAuthConfigured, signInWithGoogle } from "@/lib/auth";
+import { hasSession, isAuthConfigured, signInWithGoogle } from "@/lib/auth";
 
 function GoogleGlyph() {
   return (
@@ -27,8 +27,24 @@ function GoogleGlyph() {
 }
 
 export default function LoginPage() {
-  const [error, setError] = useState<string | null>(null);
+  const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const [error, setError] = useState<string | null>(
+    searchParams.get("error") ? "Logowanie Google nie powiodło się. Spróbuj ponownie." : null,
+  );
   const [oauthLoading, setOauthLoading] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    hasSession()
+      .then((signedIn) => {
+        if (signedIn && !cancelled) navigate("/assistant", { replace: true });
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [navigate]);
 
   async function onGoogleLogin() {
     setError(null);

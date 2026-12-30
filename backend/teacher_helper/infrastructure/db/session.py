@@ -11,6 +11,8 @@ engine = create_async_engine(
     async_database_url(_settings.database_url),
     echo=_settings.debug,
     connect_args=asyncpg_connect_args(_settings.database_url),
+    # Neon Free usypia compute: odrzuć martwe połączenia z puli zamiast zwracać błąd użytkownikowi.
+    pool_pre_ping=True,
 )
 async_session_factory = async_sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
 

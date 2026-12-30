@@ -1,6 +1,7 @@
 """Weryfikacja JWT Neon Auth (Managed Better Auth): JWKS, EdDSA (Ed25519)."""
 from __future__ import annotations
 
+import asyncio
 import logging
 import time
 from typing import Any
@@ -16,15 +17,24 @@ logger = logging.getLogger(__name__)
 
 _ALGORITHMS = ["EdDSA"]
 _JWKS_TTL_SEC = 3600
+# Nieznany `kid` wymusza odświeżenie najwyżej raz na minutę (inaczej każdy anonimowy request = wywołanie Neon).
+_FORCED_REFRESH_MIN_INTERVAL_SEC = 60
+# Gdy Neon Auth chwilowo nie odpowiada, ważne klucze z cache obsługują logowanie najwyżej tyle czasu.
+_JWKS_MAX_STALE_SEC = 24 * 3600
+# Tolerancja rozjazdu zegarów Neon ↔ Render dla iat/exp.
+_LEEWAY_SEC = 30
 
 _jwks_cache: dict[str, Any] | None = None
 _jwks_fetched_at: float = 0.0
+_last_forced_refresh_at: float = 0.0
+_jwks_lock = asyncio.Lock()
 
 
 def neon_auth_origin(auth_url: str) -> str:
     """Neon Auth ustawia `iss` i `aud` na origin adresu Auth (bez ścieżki)."""
     parts = urlsplit(auth_url.strip())
-    if not parts.scheme or not parts.netloc:
+    local = parts.hostname in ("localhost", "127.0.0.1")
+    if not parts.netloc or not (parts.scheme == "https" or (local and parts.scheme == "http")):
         raise RuntimeError("NEON_AUTH_URL musi być pełnym adresem https://…")
     return f"{parts.scheme}://{parts.netloc}"
 
@@ -39,22 +49,36 @@ def _jwks_url() -> str:
 
 
 async def _fetch_jwks(*, force: bool = False) -> dict[str, Any]:
-    global _jwks_cache, _jwks_fetched_at
-    now = time.time()
-    if not force and _jwks_cache is not None and now - _jwks_fetched_at < _JWKS_TTL_SEC:
-        return _jwks_cache
-    async with httpx.AsyncClient(timeout=15.0) as client:
-        resp = await client.get(_jwks_url())
-        resp.raise_for_status()
-        _jwks_cache = resp.json()
+    global _jwks_cache, _jwks_fetched_at, _last_forced_refresh_at
+    async with _jwks_lock:
+        now = time.time()
+        fresh = _jwks_cache is not None and now - _jwks_fetched_at < _JWKS_TTL_SEC
+        if _jwks_cache is not None and (
+            (not force and fresh) or (force and now - _last_forced_refresh_at < _FORCED_REFRESH_MIN_INTERVAL_SEC)
+        ):
+            return _jwks_cache
+        if force:
+            _last_forced_refresh_at = now
+        try:
+            async with httpx.AsyncClient(timeout=15.0) as client:
+                resp = await client.get(_jwks_url())
+                resp.raise_for_status()
+                jwks = resp.json()
+        except httpx.HTTPError:
+            if _jwks_cache is not None and now - _jwks_fetched_at < _JWKS_MAX_STALE_SEC:
+                logger.warning("Odświeżenie JWKS Neon Auth nie powiodło się; używam kluczy z cache")
+                return _jwks_cache
+            raise
+        _jwks_cache = jwks
         _jwks_fetched_at = now
         return _jwks_cache
 
 
 def reset_jwks_cache() -> None:
-    global _jwks_cache, _jwks_fetched_at
+    global _jwks_cache, _jwks_fetched_at, _last_forced_refresh_at
     _jwks_cache = None
     _jwks_fetched_at = 0.0
+    _last_forced_refresh_at = 0.0
 
 
 def _signing_key(jwks: dict[str, Any], kid: str | None) -> jwt.PyJWK | None:
@@ -91,6 +115,7 @@ async def verify_neon_access_token(token: str) -> dict[str, Any] | None:
             algorithms=_ALGORITHMS,
             audience=origin,
             issuer=origin,
+            leeway=_LEEWAY_SEC,
             options={"require": ["exp", "iat", "sub", "iss", "aud"]},
         )
         UUID(str(payload["sub"]))

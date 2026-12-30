@@ -27,6 +27,7 @@ class _Keys:
     def __init__(self) -> None:
         self.published: list[tuple[str, Ed25519PrivateKey]] = [("k1", Ed25519PrivateKey.generate())]
         self.outage = False
+        self.jwks_requests = 0
 
     def jwks(self) -> dict[str, Any]:
         keys = []
@@ -46,6 +47,7 @@ def keys(monkeypatch: pytest.MonkeyPatch) -> _Keys:
 
     def handler(request: httpx.Request) -> httpx.Response:
         assert str(request.url) == JWKS_URL
+        state.jwks_requests += 1
         if state.outage:
             return httpx.Response(503)
         return httpx.Response(200, json=state.jwks())
@@ -142,6 +144,46 @@ async def test_rotated_signing_key_is_picked_up(keys: _Keys) -> None:
 async def test_jwks_outage_denies_access(keys: _Keys) -> None:
     keys.outage = True
     assert await neon_auth_jwt.verify_neon_access_token(_token(keys.published[0][1], _claims())) is None
+
+
+class _Clock:
+    def __init__(self) -> None:
+        self.now = time.time()
+
+    def time(self) -> float:
+        return self.now
+
+
+async def test_random_key_ids_cannot_flood_neon_with_jwks_requests(keys: _Keys) -> None:
+    own = keys.published[0][1]
+    assert await neon_auth_jwt.verify_neon_access_token(_token(own, _claims())) is not None
+    for _ in range(10):
+        assert await neon_auth_jwt.verify_neon_access_token(_token(own, _claims(), kid=str(uuid4()))) is None
+    assert keys.jwks_requests <= 2
+
+
+async def test_cached_keys_keep_users_signed_in_during_auth_outage(
+    monkeypatch: pytest.MonkeyPatch, keys: _Keys
+) -> None:
+    clock = _Clock()
+    monkeypatch.setattr(neon_auth_jwt, "time", clock)
+    own = keys.published[0][1]
+    assert await neon_auth_jwt.verify_neon_access_token(_token(own, _claims())) is not None
+
+    keys.outage = True
+    clock.now += 2 * 3600  # po TTL cache, Neon Auth nie odpowiada
+    assert await neon_auth_jwt.verify_neon_access_token(_token(own, _claims())) is not None
+
+    clock.now += 25 * 3600  # klucze zbyt stare, by im ufać
+    assert await neon_auth_jwt.verify_neon_access_token(_token(own, _claims())) is None
+
+
+async def test_small_clock_skew_between_neon_and_backend_is_tolerated(keys: _Keys) -> None:
+    own = keys.published[0][1]
+    now = int(time.time())
+    assert await neon_auth_jwt.verify_neon_access_token(_token(own, _claims(iat=now + 10))) is not None
+    assert await neon_auth_jwt.verify_neon_access_token(_token(own, _claims(iat=now - 900, exp=now - 10))) is not None
+    assert await neon_auth_jwt.verify_neon_access_token(_token(own, _claims(iat=now - 900, exp=now - 120))) is None
 
 
 class _FakeSession:

@@ -48,6 +48,15 @@ Sprawdzone na żywo na gałęzi `pilot` (2026-12-30, szczegóły w dzienniku akc
 3. **Usuwanie użytkownika:** `DELETE …/auth/users/{id}` zwraca 204 i usuwa wiersz z `neon_auth.user`; `session` i `account` usuwają się kaskadowo; ponowne wywołanie zwraca 404 (traktowane jako już usunięte).
 4. **pgvector:** wersja 0.8.7 na Postgresie 18.7; indeks HNSW tworzy się z migracji.
 
+Ustalenia z niezależnego przeglądu (2026-12-30, [decyzje](../../superpowers/reviews/neon-2.0.0/review-decisions.md)):
+
+- **Kolejność usuwania konta:** pliki → usunięcie profilu w transakcji (flush) → Neon API → commit. Błąd Neon cofa transakcję; błąd commitu po udanym Neon zapisuje incydent `account_erasure_incomplete` dla administratora.
+- **Tokeny usuniętych kont** są odrzucane przez 30 min (dłużej niż 15-min TTL) z pamięci procesu. Wystarcza na Render Free (jeden proces); po restarcie ochrona znika, a przy wielu instancjach trzeba tabeli.
+- **404 z Neon API** uznajemy za „już usunięty” tylko po potwierdzeniu, że gałąź z Neon Auth istnieje (błędny projekt/gałąź też daje 404).
+- **Niezmiennik konfiguracji:** „tylko Google” zależy od ustawienia Neon Auth `email_and_password.enabled=false` na gałęzi używanej przez aplikację; sprawdzić przed przełączeniem produkcji.
+- **Klucz `NEON_API_KEY`:** przed aktywacją użyć klucza ograniczonego do projektu i powtórzyć test usuwania tym typem klucza (test T1 użył logowania właściciela w CLI). Zły zakres kończy się 502, nie cichym sukcesem.
+- **Connection string Neon:** `sslmode`/`channel_binding` są mapowane na `ssl` asyncpg (bez tego API nie łączy się z Neon — sprawdzone na żywo); `pool_pre_ping` odrzuca martwe połączenia po uśpieniu compute.
+
 Otwarte do smoke testu z właścicielem:
 
 - Kształt `getSession()` sprawdzony w kodzie SDK `@neon/auth` 0.9.0 (`session.token` = JWT z nagłówka `set-auth-jwt`); do potwierdzenia przy pierwszym logowaniu Google.

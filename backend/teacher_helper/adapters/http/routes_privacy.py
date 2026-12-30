@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import logging
 from datetime import datetime, timezone
 from io import BytesIO
 from pathlib import PurePosixPath
@@ -25,9 +26,13 @@ from teacher_helper.infrastructure.db.models import (
     TopicORM,
     UserORM,
 )
+from teacher_helper.infrastructure.db.session import async_session_factory
 from teacher_helper.infrastructure.jobs import GenerationJobORM, JobStatus
 from teacher_helper.infrastructure.storage.factory import get_storage
+from teacher_helper.infrastructure.system_incidents import record_system_incident
+from teacher_helper.security.erased_identities import mark_identity_erased
 
+logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/v1/privacy", tags=["privacy"])
 AI_DISCLOSURE_VERSION = "2026-09-13"
 DELETE_CONFIRMATION = "USUŃ MOJE KONTO"
@@ -137,22 +142,61 @@ async def export_my_data(session: DbSession, user: ApprovedUser) -> StreamingRes
     return StreamingResponse(output, media_type="application/zip", headers=headers)
 
 
-def _neon_identity_delete_url(user_id: UUID) -> str:
-    """Adres Neon API do usunięcia użytkownika Neon Auth; 503, gdy brakuje konfiguracji."""
+IDENTITY_DELETE_FAILED = "Nie udało się usunąć konta uwierzytelniania. Dane konta zostały zachowane; spróbuj ponownie."
+IDENTITY_DELETE_UNKNOWN = (
+    "Nie wiadomo, czy konto uwierzytelniania zostało usunięte. Dane konta zostały zachowane; "
+    "skontaktuj się z administratorem."
+)
+
+
+def _neon_auth_branch_url() -> str:
+    """Adres Neon API gałęzi z Neon Auth; 503, gdy brakuje konfiguracji."""
     settings = get_settings()
     if not (settings.neon_api_key and settings.neon_project_id and settings.neon_branch_id):
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, detail="Usuwanie konta jest chwilowo niedostępne")
     base = settings.neon_api_base_url.rstrip("/")
-    return f"{base}/projects/{settings.neon_project_id}/branches/{settings.neon_branch_id}/auth/users/{user_id}"
+    return f"{base}/projects/{settings.neon_project_id}/branches/{settings.neon_branch_id}/auth"
 
 
-async def _delete_neon_identity(url: str) -> None:
-    # Operacja nieodwracalna i nieidempotentna po stronie Neon: jedno wywołanie, bez ponowień.
+def _neon_identity_delete_url(user_id: UUID) -> str:
+    return f"{_neon_auth_branch_url()}/users/{user_id}"
+
+
+async def _delete_neon_identity(user_id: UUID) -> None:
+    """Usuwa użytkownika Neon Auth: jedno wywołanie DELETE, bez ponowień (operacja nieodwracalna).
+
+    404 oznacza „już usunięty” tylko wtedy, gdy gałąź z Neon Auth istnieje — błędny projekt lub gałąź
+    też zwracają 404 i nie mogą być uznane za usunięcie (RODO).
+    """
     headers = {"Authorization": f"Bearer {get_settings().neon_api_key}", "Accept": "application/json"}
-    async with httpx.AsyncClient(timeout=30.0) as client:
-        response = await client.delete(url, headers=headers)
-    if response.status_code not in (200, 204, 404):
-        raise HTTPException(status.HTTP_502_BAD_GATEWAY, detail="Nie udało się usunąć konta uwierzytelniania")
+    try:
+        async with httpx.AsyncClient(timeout=30.0) as client:
+            response = await client.delete(_neon_identity_delete_url(user_id), headers=headers)
+            if response.status_code in (200, 204):
+                return
+            if response.status_code == 404:
+                branch = await client.get(_neon_auth_branch_url(), headers=headers)
+                if branch.status_code == 200:
+                    return
+    except httpx.HTTPError as exc:
+        raise HTTPException(status.HTTP_502_BAD_GATEWAY, detail=IDENTITY_DELETE_UNKNOWN) from exc
+    raise HTTPException(status.HTTP_502_BAD_GATEWAY, detail=IDENTITY_DELETE_FAILED)
+
+
+async def _record_incomplete_erasure(user_id: UUID, error_type: str) -> None:
+    """Incydent dla administratora (bez treści użytkownika): profil do ręcznego usunięcia."""
+    try:
+        async with async_session_factory() as incident_session:
+            await record_system_incident(
+                incident_session,
+                event_type="account_erasure_incomplete",
+                severity="critical",
+                title="Usunięcie konta: logowanie usunięte, profil w bazie pozostał",
+                detail={"user_id": str(user_id), "error_type": error_type},
+            )
+            await incident_session.commit()
+    except Exception:
+        logger.exception("Nie udało się zapisać incydentu account_erasure_incomplete")
 
 
 @router.delete("/account", response_model=None)
@@ -161,8 +205,9 @@ async def delete_my_account(session: DbSession, user: ApprovedUser, body: Accoun
         raise HTTPException(status.HTTP_400_BAD_REQUEST, detail=f'Wpisz dokładnie: {DELETE_CONFIRMATION}')
 
     await _ensure_no_active_generation(session, user.id)
-    identity_url = _neon_identity_delete_url(user.id)
-    files = list((await session.scalars(select(FileAssetORM).where(FileAssetORM.user_id == user.id))).all())
+    _neon_auth_branch_url()  # 503 przed usunięciem czegokolwiek, gdy brak konfiguracji Neon API
+    user_id = user.id
+    files = list((await session.scalars(select(FileAssetORM).where(FileAssetORM.user_id == user_id))).all())
     storage = get_storage()
     for file_row in files:
         try:
@@ -170,9 +215,26 @@ async def delete_my_account(session: DbSession, user: ApprovedUser, body: Accoun
         except Exception as exc:
             raise HTTPException(status.HTTP_502_BAD_GATEWAY, detail=f"Nie udało się usunąć pliku {file_row.name}") from exc
 
-    await _delete_neon_identity(identity_url)
-    await session.execute(delete(UserORM).where(UserORM.id == user.id))
-    await session.commit()
+    # Profil usuwany w transakcji przed wywołaniem Neon: błąd bazy nie zostawi konta bez logowania,
+    # a błąd Neon cofa usunięcie profilu (użytkownik może spróbować ponownie).
+    await session.execute(delete(UserORM).where(UserORM.id == user_id))
+    await session.flush()
+    try:
+        await _delete_neon_identity(user_id)
+    except HTTPException:
+        await session.rollback()
+        raise
+    mark_identity_erased(user_id)
+    try:
+        await session.commit()
+    except Exception as exc:
+        await session.rollback()
+        logger.error("Konto %s usunięte w Neon Auth, ale nie w bazie: %s", user_id, type(exc).__name__)
+        await _record_incomplete_erasure(user_id, type(exc).__name__)
+        raise HTTPException(
+            status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Logowanie usunięte, ale dane konta nie zostały skasowane. Administrator dokończy usunięcie.",
+        ) from exc
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
