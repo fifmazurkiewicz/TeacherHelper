@@ -1,12 +1,12 @@
 # Lokalne uruchomienie TeacherHelper
 
 Architektura wersji 2.0.0 jest opisana w [ADR Neon](decisions/neon-2-0-0.md).
-Domyślna ścieżka dev: **bez Dockera** — natywny Postgres + backend Poetry + frontend Vite.
+Domyślna ścieżka dev: **bez Dockera** — natywny Postgres + backend uv + frontend Vite.
 
 ## Wymagania
 
 - Python 3.11+
-- [Poetry](https://python-poetry.org/)
+- [uv](https://docs.astral.sh/uv/)
 - Node.js 20+ i npm
 - Projekt Neon (2.0.0): gałąź bazy z **pgvector**, Neon Auth z Google i opcjonalnie Object Storage; lokalny Postgres z pgvector nadal działa jako baza, ale logowanie zawsze wymaga Neon Auth
 - Pliki env: skopiuj `backend/.env.example` → `.env` w **korzeniu repo**; `frontend/.env.example` → `frontend/.env`
@@ -29,14 +29,14 @@ Pełna lista nazw zmiennych: [configuration.md](./configuration.md).
 1. Ustaw `NEON_AUTH_URL` (backend) i `VITE_NEON_AUTH_URL` (frontend). W Neon Auth dodaj zaufane domeny `http://127.0.0.1:18080` i `http://localhost:18080` i włącz Google (wspólna aplikacja deweloperska Neon). Wyłącz logowanie e-mailem i hasłem.
 2. Dla plików w Neonie: `STORAGE_BACKEND=neon` i zmienne `NEON_STORAGE_*`; dla usuwania konta `NEON_API_KEY`, `NEON_PROJECT_ID`, `NEON_BRANCH_ID`.
 
-> **macOS (Apple Silicon):** znacznik platformy SQLAlchemy pomija `greenlet` dla `arm64`, więc `poetry install` go nie instaluje, a silnik async zgłasza „the greenlet library is required”. Doinstaluj lokalnie: `poetry run pip install greenlet`. CI i Render (Linux) nie są dotknięte.
+Backend, CI i obraz Render korzystają z `backend/uv.lock`. Po zmianie zależności uruchom `uv lock` w katalogu `backend` i zapisz oba pliki w Git. Dodatek `sqlalchemy[asyncio]` zapewnia `greenlet` także na Apple Silicon.
 
 ## 2. Migracje
 
 ```bash
 cd backend
-poetry install
-poetry run alembic upgrade head
+uv sync --locked --python 3.11
+uv run alembic upgrade head
 ```
 
 Od 2.0.0 migracje nie tworzą konta admina; ustaw `ADMIN_EMAILS`, a admin pojawi się po pierwszym logowaniu Google.
@@ -45,7 +45,7 @@ Od 2.0.0 migracje nie tworzą konta admina; ustaw `ADMIN_EMAILS`, a admin pojawi
 
 ```bash
 cd backend
-poetry run uvicorn teacher_helper.main:app --host 127.0.0.1 --port 8080
+uv run uvicorn teacher_helper.main:app --host 127.0.0.1 --port 8080
 ```
 
 Lokalnie zalecane:
@@ -75,8 +75,8 @@ Dev proxy: żądania `/th-api/*` → `BACKEND_INTERNAL_URL` (domyślnie `http://
 ## 6. Definition of Done (lokalnie)
 
 ```bash
-cd backend && poetry run ruff check .
-cd backend && poetry run pytest
+cd backend && uv run ruff check .
+cd backend && uv run pytest
 cd frontend && npm run lint && npm run build
 ```
 

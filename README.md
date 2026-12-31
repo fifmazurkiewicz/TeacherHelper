@@ -39,7 +39,7 @@ Stara instrukcja GCP (`docs/GCP_KROK_PO_KROKU.md`, `deploy/gcp/`) jest **nieaktu
 
 ### Wymagania
 
-- **Python 3.11+** + **Poetry**
+- **Python 3.11+** + **uv**
 - **Node.js 20+** i npm
 - **PostgreSQL 15+** z rozszerzeniem **pgvector** (lokalnie lub gałąź deweloperska Neon)
 - **Neon Auth** z Google również przy lokalnym Postgresie ([konfiguracja](docs/technical/local-setup.md))
@@ -104,7 +104,7 @@ W PowerShell, w katalogu projektu:
 
 ```powershell
 cd backend
-poetry install
+uv sync --locked --python 3.11
 ```
 
 ---
@@ -123,10 +123,10 @@ W pliku `.env` w korzeniu repo ustaw `DATABASE_URL`, `DATABASE_URL_SYNC`, `NEON_
 
 ```powershell
 cd backend
-poetry run alembic upgrade head
+uv run alembic upgrade head
 ```
 
-Bez Poetry (venv + `pip install -r requirements.txt`): `python -m alembic upgrade head` — katalog migracji nazywa się `migrations/`, żeby nie kolidował z paczką `alembic`.
+Katalog migracji nazywa się `migrations/`, żeby nie kolidował z paczką `alembic`.
 
 To stworzy wszystkie tabele (users, projects, file_assets, file_chunks, conversations, messages, llm_usage_log, system_incidents).
 
@@ -138,7 +138,7 @@ To stworzy wszystkie tabele (users, projects, file_assets, file_chunks, conversa
 
 ```powershell
 cd backend
-poetry run uvicorn teacher_helper.main:app --reload --host 0.0.0.0 --port 8080
+uv run uvicorn teacher_helper.main:app --reload --host 0.0.0.0 --port 8080
 ```
 
 API działa pod `http://localhost:8080`. Dokumentacja Swagger: `http://localhost:8080/docs` (domyślnie włączona; wyłączenie: `OPENAPI_DOCS=false` w `.env`).
@@ -195,7 +195,7 @@ Aplikacja domyślnie: `http://127.0.0.1:18080` (`npm run dev`) — na części i
 TeacherHelper/
 ├── backend/
 │   ├── .env.example              ← skopiuj jako .env
-│   ├── pyproject.toml            ← zależności (Poetry)
+│   ├── pyproject.toml            ← zależności (uv)
 │   ├── alembic.ini
 │   ├── migrations/versions/      ← migracje Alembic (nazwa inna niż „alembic”, żeby `python -m alembic` działało)
 │   └── teacher_helper/
