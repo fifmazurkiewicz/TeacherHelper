@@ -8,6 +8,7 @@ import re
 import time
 import uuid
 from dataclasses import dataclass
+from functools import partial
 from typing import Any
 from uuid import UUID
 
@@ -17,6 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from teacher_helper.config import get_settings
 from teacher_helper.infrastructure.db.budget import IMAGE_USD, reserve
+from teacher_helper.infrastructure.db.file_cleanup import stage_object
 from teacher_helper.infrastructure.db.file_ops import (
     category_for_module,
     index_file_content,
@@ -32,6 +34,7 @@ from teacher_helper.infrastructure.db.llm_usage import (
 )
 from teacher_helper.infrastructure.db.models import FileAssetORM, FileStatus, KieOutputORM, ProjectORM, UserORM
 from teacher_helper.infrastructure.export import text_to_docx, text_to_pdf, text_to_pptx
+from teacher_helper.infrastructure.file_workers import run_file_work
 from teacher_helper.infrastructure.lyria_openrouter import OpenRouterLyriaMusicGenerator
 from teacher_helper.infrastructure.music_kie import (
     KIE_STATUSES_WITH_POSSIBLE_AUDIO,
@@ -52,6 +55,7 @@ from teacher_helper.infrastructure.presentation_spec import (
     spec_to_readable_plan_text,
 )
 from teacher_helper.infrastructure.storage.local import LocalStorage
+from teacher_helper.infrastructure.text_extract import DocumentTooLarge
 from teacher_helper.infrastructure.usage_limits import assert_user_within_monthly_cost_limit
 from teacher_helper.infrastructure.web_search import format_hits_for_llm, run_web_search
 from teacher_helper.security.resource_confirmation import (
@@ -2184,7 +2188,7 @@ class ChatOrchestratorUseCase:
             return await self._handle_music(session, user_id, project_id, content, tool_args)
         body = extract_text_module_content(content) if isinstance(content, str) else ""
         stem = _resolve_file_stem(mod, tool_args)
-        docx = text_to_docx(body, title=stem)
+        docx = await run_file_work(text_to_docx, body, stem)
         fid = await self._persist_file(
             session, user_id, project_id, mod,
             data=docx,
@@ -2299,7 +2303,7 @@ class ChatOrchestratorUseCase:
                 )
                 trunc_note = f"{trunc_note}\n\n{image_note}" if trunc_note else image_note
             try:
-                pptx_b = spec_to_pptx_bytes(spec, slide_images=slide_imgs)
+                pptx_b = await run_file_work(partial(spec_to_pptx_bytes, spec, slide_images=slide_imgs))
             except Exception as exc:
                 logger.exception("spec_to_pptx_bytes: %s", exc)
                 spec = None
@@ -2313,7 +2317,7 @@ class ChatOrchestratorUseCase:
                 return [], "Model nie zwrócił treści prezentacji (spróbuj ponowić lub dopracuj **topic** w narzędziu)."
             stem = _resolve_file_stem("presentation", tool_args)
             try:
-                pptx_b = text_to_pptx(body, title=stem)
+                pptx_b = await run_file_work(text_to_pptx, body, stem)
             except Exception as exc:
                 logger.warning("text_to_pptx fallback: %s", exc)
                 pptx_b = b""
@@ -2324,7 +2328,7 @@ class ChatOrchestratorUseCase:
                 extra=extra, index_override=body[:20000],
             )
             try:
-                pdf_plan = text_to_pdf(body, title=stem)
+                pdf_plan = await run_file_work(text_to_pdf, body, stem)
             except Exception as exc:
                 logger.warning("text_to_pdf (plan fallback): %s", exc)
                 pdf_plan = b""
@@ -2359,7 +2363,7 @@ class ChatOrchestratorUseCase:
         plan_plain = spec_to_readable_plan_text(spec)
         pdf_title = (spec.get("title") or _resolve_file_stem("presentation", tool_args))[:500]
         try:
-            pdf_bytes = text_to_pdf(plan_plain, title=pdf_title)
+            pdf_bytes = await run_file_work(text_to_pdf, plan_plain, pdf_title)
         except Exception as exc:
             logger.warning("text_to_pdf (plan): %s", exc)
             pdf_bytes = b""
@@ -2453,10 +2457,13 @@ class ChatOrchestratorUseCase:
         raw = await self._storage.get(row.storage_key)
         name_l = (row.name or "").lower()
         source_images: dict[int, bytes] = {}
-        if name_l.endswith(".pptx"):
-            spec, source_images = pptx_to_spec_and_images(raw)
-        else:
-            spec = self._load_presentation_spec_from_file(raw, name_l)
+        try:
+            if name_l.endswith(".pptx"):
+                spec, source_images = await run_file_work(pptx_to_spec_and_images, raw)
+            else:
+                spec = await run_file_work(self._load_presentation_spec_from_file, raw, name_l)
+        except DocumentTooLarge as exc:
+            return [], str(exc)
         if not spec:
             return [], "Nie udało się odczytać prezentacji. Użyj pliku **.pptx** albo pliku planu (JSON z *plan* w nazwie) z **Moje materiały**."
         n_content = len(spec.get("slides") or [])
@@ -2512,7 +2519,9 @@ class ChatOrchestratorUseCase:
                     "Układ lub kolejność slajdów zmieniły się, więc wcześniejsze obrazy nie zostały "
                     "automatycznie przypisane do nowych slajdów."
                 )
-            pptx_b = spec_to_pptx_bytes(new_spec, slide_images=preserved_images)
+            pptx_b = await run_file_work(
+                partial(spec_to_pptx_bytes, new_spec, slide_images=preserved_images)
+            )
         except Exception as exc:
             logger.exception("edit spec_to_pptx: %s", exc)
             return [], f"Nie udało się złożyć pliku PPTX: {exc!s:.200}"
@@ -2533,7 +2542,7 @@ class ChatOrchestratorUseCase:
         plan_plain = spec_to_readable_plan_text(new_spec)
         pdf_title = (new_spec.get("title") or _resolve_file_stem("presentation", tool_args))[:500]
         try:
-            pdf_bytes = text_to_pdf(plan_plain, title=pdf_title)
+            pdf_bytes = await run_file_work(text_to_pdf, plan_plain, pdf_title)
         except Exception as exc:
             logger.warning("text_to_pdf (edit plan): %s", exc)
             pdf_bytes = b""
@@ -2560,7 +2569,7 @@ class ChatOrchestratorUseCase:
             "companion_id": str(plan_id),
             "edited_from_file_id": str(fid),
         }
-        idx_pptx = (plan_plain or extract_pptx_plain_text(pptx_b) or plan_text)[:20000]
+        idx_pptx = (plan_plain or await run_file_work(extract_pptx_plain_text, pptx_b) or plan_text)[:20000]
         pptx_id = await self._persist_file(
             session, user_id, project_id, "presentation",
             data=pptx_b, mime="application/vnd.openxmlformats-officedocument.presentationml.presentation",
@@ -3104,7 +3113,7 @@ class ChatOrchestratorUseCase:
         if isinstance(suf, str) and suf.strip():
             stem = f"{stem}_{suf.strip().replace(' ', '_')[:48]}"
         name = f"{stem}_{uuid.uuid4().hex[:8]}.{ext}"
-        key = await self._storage.put(data, prefix=f"u/{user_id}")
+        key = await stage_object(session, self._storage, data, user_id)
         row = FileAssetORM(
             id=uuid.uuid4(), user_id=user_id, project_id=project_id,
             name=name, category=category_for_module(mod), mime_type=mime,

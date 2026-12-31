@@ -5,21 +5,28 @@ import hmac
 import json
 import time
 from importlib import import_module
-from uuid import uuid4
 
 import httpx
 import pytest
 from alembic.migration import MigrationContext
 from alembic.operations import Operations
 from fastapi import FastAPI, HTTPException
-from sqlalchemy import select
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from teacher_helper.adapters.http import routes_kie as webhook
 from teacher_helper.adapters.http import routes_music_kie as music
 from teacher_helper.adapters.http.schemas import KieMusicImportByTaskRequest
 from teacher_helper.config import get_settings
-from teacher_helper.infrastructure.db.models import Base, FileAssetORM, KieOutputORM, KieTaskORM, UserORM
+from teacher_helper.infrastructure.db.file_cleanup import cleanup_objects
+from teacher_helper.infrastructure.db.models import (
+    Base,
+    FileAssetORM,
+    FileCleanupORM,
+    KieOutputORM,
+    KieTaskORM,
+    UserORM,
+)
 from teacher_helper.infrastructure.kie_webhook import verify_kie_webhook_signature
 from teacher_helper.infrastructure.music_kie import download_audio_url
 from teacher_helper.infrastructure.rate_limit_db import RateLimitEventORM
@@ -69,12 +76,10 @@ class Store:
     async def signed_url(self, *args, **kwargs):
         return "https://storage.test/source"
 
-    async def put(self, data, prefix):
+    async def put_at(self, key, data):
         if self.fail and self.items:
             raise OSError("interrupted")
-        key = f"{prefix}/{uuid4()}"
         self.items[key] = data
-        return key
 
     async def delete(self, key):
         del self.items[key]
@@ -225,6 +230,9 @@ async def test_atomic_separation(db, provider, interrupt):
     if interrupt:
         store.fail = True
         assert (await notify()).status_code == 502
+        async with db.begin() as session:
+            await session.execute(update(FileCleanupORM).values(due_at=func.now()))
+        await cleanup_objects(db, store)
         assert not store.items
         async with db() as session:
             assert not (await session.get(KieTaskORM, "split")).completed
@@ -287,3 +295,18 @@ async def test_failed_accounting_keeps_accepted_task_private_and_reserved(db, pr
         task = await session.get(KieTaskORM, "split")
         assert (task.user_id, task.source_id) == (owner.id, source.id)
         assert await session.scalar(select(LlmBudgetReservationORM.user_id)) == owner.id
+
+
+async def test_audio_stream_limit(monkeypatch):
+    class Audio(httpx.AsyncByteStream):
+        async def __aiter__(self):
+            yield b"abc"
+            yield b"d"
+            pytest.fail("read beyond audio limit")
+
+    monkeypatch.setattr(get_settings(), "kie_audio_hosts", "cdn.test")
+    client = httpx.AsyncClient
+    transport = httpx.MockTransport(lambda request: httpx.Response(200, stream=Audio()))
+    monkeypatch.setattr(httpx, "AsyncClient", lambda **kw: client(transport=transport, **kw))
+    with pytest.raises(ValueError, match="audio_response_too_large"):
+        await download_audio_url("https://cdn.test/audio", max_bytes=3)

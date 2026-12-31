@@ -17,6 +17,7 @@ from teacher_helper.adapters.http.rate_limit import check_rate_limit
 from teacher_helper.adapters.http.schemas import FileResponse, KieMusicImportByTaskRequest
 from teacher_helper.config import get_settings
 from teacher_helper.infrastructure.db.budget import reserve
+from teacher_helper.infrastructure.db.file_cleanup import stage_object
 from teacher_helper.infrastructure.db.file_ops import index_file_content
 from teacher_helper.infrastructure.db.kie_tasks import existing_output, lock_generation
 from teacher_helper.infrastructure.db.models import (
@@ -209,7 +210,7 @@ async def import_kie_music_by_task(
         "kie_audio_url": audio_url,
         "import_source": "materials_import_by_task",
     }
-    key = await _storage.put(mp3_bytes, prefix=f"u/{user.id}")
+    key = await stage_object(session, _storage, mp3_bytes, user.id)
     row = FileAssetORM(
         id=uuid4(),
         user_id=user.id,

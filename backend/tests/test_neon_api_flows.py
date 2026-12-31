@@ -295,6 +295,20 @@ async def test_deletion_without_neon_api_config_deletes_nothing(env, monkeypatch
     assert user.id in db.users
 
 
+async def test_account_deletion_also_erases_objects_still_queued_for_cleanup(env) -> None:
+    neon, db, storage, _incidents, client = env
+    user = _approved_user(db)
+    db.files[f"u/{user.id}/%"] = [f"u/{user.id}/queued"]  # the fake resolves selects by their first parameter
+    storage.fail = True
+    headers = _auth(neon.token(user.id, user.email))
+    async with client:
+        assert (await client.request("DELETE", "/v1/privacy/account", headers=headers, json=CONFIRM)).status_code == 502
+        assert neon.deletes == []
+        storage.fail = False
+        assert (await client.request("DELETE", "/v1/privacy/account", headers=headers, json=CONFIRM)).status_code == 204
+    assert storage.deleted == [f"u/{user.id}/queued"]
+
+
 async def test_file_storage_failure_keeps_login_and_profile(env) -> None:
     neon, db, storage, _incidents, client = env
     user = _approved_user(db)

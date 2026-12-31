@@ -16,6 +16,7 @@ from teacher_helper.adapters.http.schemas import ProjectCreate, ProjectResponse
 from teacher_helper.config import get_settings
 from teacher_helper.infrastructure.db.file_ops import purge_file_asset
 from teacher_helper.infrastructure.db.models import FileAssetORM, ProjectORM
+from teacher_helper.infrastructure.file_workers import run_file_work
 from teacher_helper.infrastructure.storage.factory import get_storage
 from teacher_helper.security.resource_confirmation import (
     ACTION_DELETE_PROJECT,
@@ -177,7 +178,7 @@ async def download_project_archive(
         for row in file_rows:
             data = await storage.get(row.storage_key)
             arc = f"{folder}/{_unique_zip_entry_name(row.name, seen_names)}"
-            zf.writestr(arc, data)
+            await run_file_work(zf.writestr, arc, data)
     buf.seek(0)
     zip_bytes = buf.getvalue()
     zip_filename = f"{folder}.zip"
@@ -278,9 +279,8 @@ async def delete_project(
         FileAssetORM.user_id == user.id,
     )
     file_rows = list((await session.scalars(stmt)).all())
-    storage = get_storage()
     for frow in file_rows:
-        await purge_file_asset(session, storage, frow)
+        await purge_file_asset(session, frow)
     await session.delete(p)
     await session.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)

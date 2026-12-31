@@ -20,6 +20,7 @@ from teacher_helper.infrastructure.db.llm_usage import billed_completion
 from teacher_helper.infrastructure.db.models import (
     Base,
     FileAssetORM,
+    FileCleanupORM,
     LlmBudgetReservationORM,
     LlmUsageLogORM,
     ProjectORM,
@@ -30,7 +31,7 @@ from teacher_helper.use_cases.budget import BudgetExceeded
 from teacher_helper.use_cases.chat_orchestrator import ChatOrchestratorUseCase
 from teacher_helper.use_cases.ports import ImageResult, LlmCompletion, SoundResult, ToolCall
 
-TABLES = [m.__table__ for m in (UserORM, LlmUsageLogORM, ProjectORM, TopicORM, FileAssetORM)]
+TABLES = [m.__table__ for m in (UserORM, LlmUsageLogORM, ProjectORM, TopicORM, FileAssetORM, FileCleanupORM)]
 
 
 def migrate(conn):
@@ -194,8 +195,8 @@ async def test_second_denial_preserves_first_file(db, monkeypatch):
             return SoundResult(b"audio", "audio/mpeg", prompt, "test", 2)
 
     class Store:
-        async def put(self, data, prefix):
-            return f"{prefix}/test.mp3"
+        async def put_at(self, key, data):
+            pass
 
     async def no_index(*args):
         pass

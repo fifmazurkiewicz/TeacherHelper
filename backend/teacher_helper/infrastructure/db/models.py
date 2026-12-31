@@ -247,3 +247,10 @@ class LlmBudgetReservationORM(Base):
     user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
     amount: Mapped[Decimal] = mapped_column(Numeric(16, 8))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class FileCleanupORM(Base):
+    __tablename__ = "file_cleanup"
+
+    storage_key: Mapped[str] = mapped_column(String(1024), primary_key=True)
+    due_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), index=True)

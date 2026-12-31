@@ -40,10 +40,13 @@ class NeonStorage:
     async def put(self, data: bytes, prefix: str = "", *, content_type: str = "application/octet-stream") -> str:
         suffix = uuid.uuid4().hex
         key = f"{prefix.rstrip('/')}/{suffix}" if prefix else suffix
+        await self.put_at(key, data, content_type=content_type)
+        return key
+
+    async def put_at(self, key: str, data: bytes, *, content_type: str = "application/octet-stream") -> None:
         await asyncio.to_thread(
             self._client.put_object, Bucket=self._bucket, Key=key, Body=data, ContentType=content_type
         )
-        return key
 
     async def get(self, key: str) -> bytes:
         response = await asyncio.to_thread(self._client.get_object, Bucket=self._bucket, Key=key)

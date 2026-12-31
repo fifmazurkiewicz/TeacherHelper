@@ -26,9 +26,11 @@ from teacher_helper.adapters.http.routes_sound import router as sound_router
 from teacher_helper.adapters.http.routes_topics import router as topics_router
 from teacher_helper.adapters.http.routes_voice import router as voice_router
 from teacher_helper.config import get_settings
+from teacher_helper.infrastructure.db.file_cleanup import cleanup_objects
 from teacher_helper.infrastructure.db.session import async_session_factory
 from teacher_helper.infrastructure.jobs import reap_stale_running_jobs
 from teacher_helper.infrastructure.retention import enforce_operational_retention
+from teacher_helper.infrastructure.storage.factory import get_storage
 from teacher_helper.use_cases.budget import AccountingError, BudgetExceeded
 
 logger = logging.getLogger(__name__)
@@ -88,7 +90,16 @@ async def _lifespan(_app: FastAPI):
             except TimeoutError:
                 pass
 
+    async def cleanup_loop() -> None:
+        while True:
+            try:
+                await cleanup_objects(async_session_factory, get_storage())
+            except Exception:
+                logger.warning("Object cleanup unavailable")
+            await asyncio.sleep(30)
+
     await _reap_jobs()
+    cleanup_task = asyncio.create_task(cleanup_loop())
     reaper_task = asyncio.create_task(_reaper_loop())
     retention_task = asyncio.create_task(retention_loop())
     try:
@@ -96,7 +107,8 @@ async def _lifespan(_app: FastAPI):
     finally:
         stop_retention.set()
         reaper_task.cancel()
-        await asyncio.gather(reaper_task, return_exceptions=True)
+        cleanup_task.cancel()
+        await asyncio.gather(reaper_task, cleanup_task, return_exceptions=True)
         await retention_task
 
 
@@ -122,6 +134,12 @@ def create_app() -> FastAPI:
         expose_headers=["Content-Disposition"],
         max_age=86_400,
     )
+
+    from teacher_helper.infrastructure.text_extract import DocumentTooLarge
+
+    @app.exception_handler(DocumentTooLarge)
+    async def _document_limit(request: Request, exc: DocumentTooLarge) -> JSONResponse:
+        return JSONResponse(status_code=413, content={"detail": str(exc)})
 
     @app.exception_handler(AccountingError)
     async def _accounting_error(request: Request, exc: AccountingError) -> JSONResponse:

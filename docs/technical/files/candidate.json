@@ -1,0 +1,150 @@
+{
+  "schema_version": 2,
+  "diagram_type": "workflow",
+  "meta": {
+    "title": "Object write journal and cleanup",
+    "output": "docs/technical/files/cleanup.html",
+    "quality_profile": "showcase",
+    "visual_preset": "signal-flow"
+  },
+  "lanes": [
+    {
+      "id": "app",
+      "label": "Request"
+    },
+    {
+      "id": "db",
+      "label": "Write path"
+    },
+    {
+      "id": "stop",
+      "label": "Cleanup",
+      "variant": "exception"
+    }
+  ],
+  "nodes": [
+    {
+      "id": "request",
+      "lane": "app",
+      "col": 0,
+      "type": "backend",
+      "label": "New file",
+      "sublabel": "Upload or generation",
+      "width": 175
+    },
+    {
+      "id": "journal",
+      "lane": "db",
+      "col": 0,
+      "type": "database",
+      "label": "Journal intent",
+      "sublabel": "Own commit, due +5 min",
+      "width": 175
+    },
+    {
+      "id": "lock",
+      "lane": "db",
+      "col": 1,
+      "type": "database",
+      "label": "Lock intent",
+      "sublabel": "In caller transaction",
+      "width": 175
+    },
+    {
+      "id": "put",
+      "lane": "db",
+      "col": 2,
+      "type": "cloud",
+      "label": "Write object",
+      "sublabel": "S3 or local disk",
+      "width": 175
+    },
+    {
+      "id": "commit",
+      "lane": "db",
+      "col": 3,
+      "type": "database",
+      "label": "Commit row",
+      "sublabel": "Lock released",
+      "width": 175
+    },
+    {
+      "id": "delete",
+      "lane": "app",
+      "col": 3,
+      "type": "backend",
+      "label": "Delete file",
+      "sublabel": "Row and intent together",
+      "width": 175
+    },
+    {
+      "id": "claim",
+      "lane": "stop",
+      "col": 3,
+      "type": "backend",
+      "label": "Claim due intent",
+      "sublabel": "Every 30 s, SKIP LOCKED",
+      "width": 175
+    },
+    {
+      "id": "remove",
+      "lane": "stop",
+      "col": 4,
+      "type": "cloud",
+      "label": "Remove object",
+      "sublabel": "Only if no row uses it",
+      "width": 175
+    }
+  ],
+  "edges": [
+    {
+      "id": "request-journal",
+      "from": "request",
+      "to": "journal",
+      "variant": "emphasis"
+    },
+    {
+      "id": "journal-lock",
+      "from": "journal",
+      "to": "lock",
+      "variant": "emphasis"
+    },
+    {
+      "id": "lock-put",
+      "from": "lock",
+      "to": "put",
+      "variant": "emphasis"
+    },
+    {
+      "id": "put-commit",
+      "from": "put",
+      "to": "commit",
+      "variant": "emphasis"
+    },
+    {
+      "id": "commit-claim",
+      "from": "commit",
+      "to": "claim",
+      "variant": "default"
+    },
+    {
+      "id": "delete-claim",
+      "from": "delete",
+      "to": "claim",
+      "variant": "security"
+    },
+    {
+      "id": "claim-remove",
+      "from": "claim",
+      "to": "remove",
+      "variant": "security"
+    }
+  ],
+  "mainPath": [
+    "request",
+    "journal",
+    "lock",
+    "put",
+    "commit"
+  ]
+}

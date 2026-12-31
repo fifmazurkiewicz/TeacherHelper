@@ -16,10 +16,12 @@ from sqlalchemy import delete, select
 from teacher_helper.adapters.http.deps import ApprovedUser, DbSession
 from teacher_helper.adapters.http.schemas import AccountDeleteRequest, AiDisclosureResponse
 from teacher_helper.config import get_settings
+from teacher_helper.infrastructure.db.file_cleanup import queue_delete
 from teacher_helper.infrastructure.db.models import (
     AiReadAuditORM,
     ConversationORM,
     FileAssetORM,
+    FileCleanupORM,
     LlmUsageLogORM,
     MessageORM,
     ProjectORM,
@@ -27,6 +29,7 @@ from teacher_helper.infrastructure.db.models import (
     UserORM,
 )
 from teacher_helper.infrastructure.db.session import async_session_factory
+from teacher_helper.infrastructure.file_workers import run_file_work
 from teacher_helper.infrastructure.jobs import GenerationJobORM, JobStatus
 from teacher_helper.infrastructure.storage.factory import get_storage
 from teacher_helper.infrastructure.system_incidents import record_system_incident
@@ -129,14 +132,15 @@ async def export_my_data(session: DbSession, user: ApprovedUser) -> StreamingRes
     output = BytesIO()
     storage = get_storage()
     with ZipFile(output, "w", compression=ZIP_DEFLATED) as archive:
-        archive.writestr("teacher-helper-data.json", json.dumps(manifest, ensure_ascii=False, indent=2, default=_json_default))
+        manifest_json = json.dumps(manifest, ensure_ascii=False, indent=2, default=_json_default)
+        await run_file_work(archive.writestr, "teacher-helper-data.json", manifest_json)
         for file_row in files:
             try:
                 content = await storage.get(file_row.storage_key)
             except Exception:
                 continue
             safe_name = PurePosixPath(file_row.name).name or str(file_row.id)
-            archive.writestr(f"files/{file_row.id}-{safe_name}", content)
+            await run_file_work(archive.writestr, f"files/{file_row.id}-{safe_name}", content)
     output.seek(0)
     headers = {"Content-Disposition": 'attachment; filename="teacher-helper-data.zip"'}
     return StreamingResponse(output, media_type="application/zip", headers=headers)
@@ -209,11 +213,17 @@ async def delete_my_account(session: DbSession, user: ApprovedUser, body: Accoun
     user_id = user.id
     files = list((await session.scalars(select(FileAssetORM).where(FileAssetORM.user_id == user_id))).all())
     storage = get_storage()
-    for file_row in files:
+    # Objects whose rows are already gone (or never committed) still belong to this account.
+    pending = await session.scalars(
+        select(FileCleanupORM.storage_key).where(FileCleanupORM.storage_key.like(f"u/{user_id}/%"))
+    )
+    names = {key: "oczekującego na usunięcie" for key in pending.all()}
+    names |= {file_row.storage_key: file_row.name for file_row in files}
+    for key, name in names.items():
         try:
-            await storage.delete(file_row.storage_key)
+            await storage.delete(key)
         except Exception as exc:
-            raise HTTPException(status.HTTP_502_BAD_GATEWAY, detail=f"Nie udało się usunąć pliku {file_row.name}") from exc
+            raise HTTPException(status.HTTP_502_BAD_GATEWAY, detail=f"Nie udało się usunąć pliku {name}") from exc
 
     # Profil usuwany w transakcji przed wywołaniem Neon: błąd bazy nie zostawi konta bez logowania,
     # a błąd Neon cofa usunięcie profilu (użytkownik może spróbować ponownie).
@@ -261,16 +271,9 @@ async def delete_all_materials(session: DbSession, user: ApprovedUser, body: Acc
             detail=f"Wymagane potwierdzenie: {DELETE_MATERIALS_CONFIRMATION}",
         )
     await _ensure_no_active_generation(session, user.id)
-    files = list((await session.scalars(select(FileAssetORM).where(FileAssetORM.user_id == user.id))).all())
-    storage = get_storage()
-    for file_row in files:
-        try:
-            await storage.delete(file_row.storage_key)
-        except Exception as exc:
-            raise HTTPException(
-                status.HTTP_502_BAD_GATEWAY,
-                detail=f"Nie udało się usunąć pliku {file_row.name}",
-            ) from exc
-    await session.execute(delete(FileAssetORM).where(FileAssetORM.user_id == user.id))
+    # Objects are removed only after this commit. RETURNING covers rows added meanwhile.
+    removed = delete(FileAssetORM).where(FileAssetORM.user_id == user.id).returning(FileAssetORM.storage_key)
+    for key in (await session.scalars(removed)).all():
+        await queue_delete(session, key)
     await session.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)
