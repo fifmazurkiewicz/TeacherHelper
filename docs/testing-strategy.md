@@ -33,3 +33,19 @@ Change-specific risk map and requirements: `.agent/context/changes/langfuse-v4/p
 ## Neon 2.0.0 pilot
 
 Change-specific risk map (R1–R7, ratings proposed, pending owner confirmation): `docs/superpowers/plans/2026-12-30-neon-pilot-2.0.0.md`. Highest risks: Google-only sign-in failing, forged or unverified tokens bypassing the approval gate, account deletion leaving a Neon Auth login (GDPR), and file download links that fail or never expire. Sign tokens in tests with a real Ed25519 key served from a local JWKS; mock only the HTTP transport to Neon, never the verifier. Use synthetic data; never load real Neon credentials in tests.
+
+## File previews and lazy page loading (audit C6, C7, D3)
+
+Ratings proposed, pending owner confirmation.
+
+| User/business scenario | Impact | Likelihood | Required tests | Source |
+| --- | --- | --- | --- | --- |
+| A teacher sees another account's preview or file, also from the browser cache after switching accounts | High | Medium | Foreign account with a cached validator gets 404, storage untouched (`tests/test_file_delivery.py`) | Audit C6, AGENTS privacy rule |
+| A large or hostile image exhausts backend memory | High | Medium | Non-image, SVG and oversized image refused (same file); at most two originals held at once (same file) | Audit C6, Render single process |
+| Download arrives truncated or renamed | High | Low | Byte-exact, chunked download with length and filename | Existing download contract |
+| A page fails to load after a deploy and the app goes blank | Medium | Medium | Aborted chunk shows retry, menu keeps working (`frontend/tests/navigation.browser.cjs`) | Audit C7 |
+| Library breaks while frontend and backend versions differ | Medium | Medium | Missing preview route shows an icon, original still opens (same browser test) | Separate Vercel/Render deploys |
+
+Previews are built on request and not stored, so file deletion and account erasure need no extra cleanup. The browser keeps them privately and revalidates each use.
+
+D3 (typing in a long thread) was measured with a React profiling build and mocked API: median/p95 per keystroke 1.7/2.7 ms at 500 messages, 4.4/6.4 ms with 4x CPU throttling. No change made; re-measure if message rendering gets heavier (for example Markdown).

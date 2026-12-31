@@ -355,6 +355,14 @@ export async function downloadFileBlob(fileId: string, opts?: { signal?: AbortSi
   return blobResult(res);
 }
 
+export async function downloadFileThumbnail(fileId: string, opts?: { signal?: AbortSignal }): Promise<Blob> {
+  const res = await authFetch(`/v1/files/${encodeURIComponent(fileId)}/thumbnail`, {
+    method: "GET",
+    signal: opts?.signal,
+  });
+  return (await blobResult(res)).blob;
+}
+
 export async function downloadProjectArchive(projectId: string): Promise<{ blob: Blob; filename: string }> {
   const res = await authFetch(`/v1/projects/${encodeURIComponent(projectId)}/download-archive`, { method: "GET" });
   return blobResult(res);

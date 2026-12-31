@@ -1,10 +1,11 @@
 from __future__ import annotations
 
+import asyncio
 from urllib.parse import quote
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, File, Form, Header, HTTPException, UploadFile, status
-from fastapi.responses import Response
+from fastapi.responses import Response, StreamingResponse
 from sqlalchemy import func, select
 
 from teacher_helper.adapters.http.deps import ApprovedUser, DbSession
@@ -24,6 +25,7 @@ from teacher_helper.infrastructure.db.models import (
 )
 from teacher_helper.infrastructure.file_workers import run_file_work
 from teacher_helper.infrastructure.storage.factory import get_storage
+from teacher_helper.infrastructure.thumbnails import make_thumbnail
 from teacher_helper.security.resource_confirmation import (
     ACTION_DELETE_FILE,
     ACTION_REINDEX_FILE,
@@ -34,6 +36,8 @@ from teacher_helper.security.resource_confirmation import (
 
 router = APIRouter(route_class=UploadRoute, prefix="/v1/files", tags=["files"])
 _storage = get_storage()
+# Each slot holds a whole original in memory while its preview is built.
+_thumbnail_slots = asyncio.Semaphore(2)
 
 
 def _content_disposition_attachment(filename: str) -> str:
@@ -218,12 +222,39 @@ async def download_file(session: DbSession, user: ApprovedUser, file_id: UUID) -
     row = await session.get(FileAssetORM, file_id)
     if not row or row.user_id != user.id:
         raise HTTPException(status.HTTP_404_NOT_FOUND, detail="Plik nie znaleziony")
-    data = await _storage.get(row.storage_key)
-    return Response(
-        content=data,
-        media_type=row.mime_type,
-        headers={"Content-Disposition": _content_disposition_attachment(row.name)},
+    mime, name, key = row.mime_type, row.name, row.storage_key
+    await session.commit()  # release the DB connection for the whole transfer
+    size, chunks = await _storage.open(key)
+    return StreamingResponse(
+        chunks,
+        media_type=mime,
+        headers={"Content-Disposition": _content_disposition_attachment(name), "Content-Length": str(size)},
     )
+
+
+@router.get("/{file_id}/thumbnail")
+async def file_thumbnail(
+    session: DbSession,
+    user: ApprovedUser,
+    file_id: UUID,
+    if_none_match: str | None = Header(None, alias="If-None-Match"),
+) -> Response:
+    row = await session.get(FileAssetORM, file_id)
+    if not row or row.user_id != user.id:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, detail="Plik nie znaleziony")
+    key = row.storage_key
+    # no-cache: the browser may keep the preview, but every reuse passes the ownership check above.
+    headers = {"Cache-Control": "private, no-cache", "ETag": f'"thumb1-{row.id}-{row.version}"'}
+    await session.commit()
+    if if_none_match == headers["ETag"]:
+        return Response(status_code=status.HTTP_304_NOT_MODIFIED, headers=headers)
+    async with _thumbnail_slots:
+        raw = await _storage.get(key)
+        try:
+            data = await run_file_work(make_thumbnail, raw)
+        except Exception:
+            raise HTTPException(status.HTTP_415_UNSUPPORTED_MEDIA_TYPE, detail="Brak miniatury dla tego pliku")
+    return Response(content=data, media_type="image/webp", headers=headers)
 
 
 @router.post("/{file_id}/reindex", response_model=FileResponse | FileReindexDryRunResponse)

@@ -6,6 +6,7 @@ import {
   deleteFileConfirmed,
   deleteProjectConfirmed,
   downloadFileBlob,
+  downloadFileThumbnail,
   downloadProjectArchive,
   exportFile,
   fileDeleteImpact,
@@ -146,6 +147,7 @@ type FileListFileThumbProps = {
   materialsAudioPlaying: boolean;
   materialsAudioLoadingId: string | null;
   onMaterialsAudioClick: (f: ApiFile) => void;
+  onError: (message: string) => void;
 };
 
 function FileListFileThumb({
@@ -154,8 +156,9 @@ function FileListFileThumb({
   materialsAudioPlaying,
   materialsAudioLoadingId,
   onMaterialsAudioClick,
+  onError,
 }: FileListFileThumbProps) {
-  if (isRasterImageFile(f)) return <FileListRasterThumb f={f} />;
+  if (isRasterImageFile(f)) return <FileListRasterThumb f={f} onError={onError} />;
   if (isAudioFile(f)) {
     const active = materialsAudio?.fileId === f.id;
     const playing = active && materialsAudioPlaying;
@@ -199,117 +202,103 @@ function FileListFileThumb({
   );
 }
 
-function FileListRasterThumb({ f }: { f: ApiFile }) {
+function FileListRasterThumb({ f, onError }: { f: ApiFile; onError: (message: string) => void }) {
   const [shouldLoad, setShouldLoad] = useState(false);
-  const [src, setSrc] = useState<string | null>(null);
-  const [useFallback, setUseFallback] = useState(false);
-  const [lightbox, setLightbox] = useState(false);
+  const [thumb, setThumb] = useState<string | null>(null);
+  const [thumbFailed, setThumbFailed] = useState(false);
+  const [full, setFull] = useState<string | null>(null);
+  const [opening, setOpening] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
-  const urlForCleanup = useRef<string | null>(null);
-
-  const want = isRasterImageFile(f);
+  const openRequest = useRef<AbortController | null>(null);
 
   useEffect(() => {
-    if (!want) return;
     const el = ref.current;
     if (!el) return;
     const io = new IntersectionObserver(
       (entries) => {
-        for (const e of entries) {
-          if (e.isIntersecting) {
-            setShouldLoad(true);
-            io.disconnect();
-            break;
-          }
+        if (entries.some((e) => e.isIntersecting)) {
+          setShouldLoad(true);
+          io.disconnect();
         }
       },
       { root: null, rootMargin: "160px 0px", threshold: 0.01 },
     );
     io.observe(el);
     return () => io.disconnect();
-  }, [want, f.id]);
+  }, []);
 
   useEffect(() => {
-    if (!want || !shouldLoad) return;
-    if (useFallback) return;
+    if (!shouldLoad) return;
     const ac = new AbortController();
-    (async () => {
-      try {
-        const { blob } = await downloadFileBlob(f.id, { signal: ac.signal });
+    let url: string | null = null;
+    setThumbFailed(false);
+    downloadFileThumbnail(f.id, { signal: ac.signal })
+      .then((blob) => {
         if (ac.signal.aborted) return;
-        const t = (blob.type || "").toLowerCase();
-        if (!t.startsWith("image/") || t.includes("svg")) {
-          setUseFallback(true);
-          return;
-        }
-        const u = URL.createObjectURL(blob);
-        urlForCleanup.current = u;
-        setSrc(u);
-      } catch {
-        if (!ac.signal.aborted) setUseFallback(true);
-      }
-    })();
+        url = URL.createObjectURL(blob);
+        setThumb(url);
+      })
+      .catch(() => {
+        if (!ac.signal.aborted) setThumbFailed(true);
+      });
     return () => {
       ac.abort();
-      if (urlForCleanup.current) {
-        URL.revokeObjectURL(urlForCleanup.current);
-        urlForCleanup.current = null;
-      }
+      if (url) URL.revokeObjectURL(url);
+      setThumb(null);
     };
-  }, [want, shouldLoad, f.id, useFallback]);
+  }, [shouldLoad, f.id]);
 
-  if (!want) {
-    return (
-      <div
-        className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-accent/15 text-lg"
-        aria-hidden
-      >
-        {fileIcon(f.name)}
-      </div>
-    );
+  useEffect(() => () => openRequest.current?.abort(), []);
+  useEffect(
+    () => () => {
+      if (full) URL.revokeObjectURL(full);
+    },
+    [full],
+  );
+  const closeLightbox = useCallback(() => setFull(null), []);
+
+  /** Oryginał pobieramy dopiero po kliknięciu — lista używa tylko miniatur. */
+  async function openOriginal() {
+    const ac = new AbortController();
+    openRequest.current = ac;
+    setOpening(true);
+    try {
+      const { blob } = await downloadFileBlob(f.id, { signal: ac.signal });
+      if (ac.signal.aborted) return;
+      const type = blob.type.toLowerCase();
+      if (!type.startsWith("image/") || type.includes("svg")) throw new Error("Tego pliku nie można podejrzeć jako obrazu");
+      setFull(URL.createObjectURL(blob));
+    } catch (e) {
+      if (!ac.signal.aborted) onError(e instanceof Error ? e.message : "Nie udało się wczytać obrazu");
+    } finally {
+      if (!ac.signal.aborted) setOpening(false);
+    }
   }
 
-  const loading = shouldLoad && !src && !useFallback;
-
   return (
-    <div
-      ref={ref}
-      className="flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-accent/15 text-lg"
-      aria-hidden
-    >
-      {useFallback && fileIcon(f.name)}
-      {loading && (
-        <span className="block size-8 rounded-md bg-ink-800/10 animate-pulse dark:bg-paper-100/10" />
-      )}
-      {src && !useFallback && (
-        <>
-          <button
-            type="button"
-            className="group relative h-full w-full min-h-0 cursor-zoom-in overflow-hidden rounded-xl border-0 p-0 text-left focus:outline-none focus:ring-2 focus:ring-accent/50 focus:ring-offset-2 focus:ring-offset-paper-50 dark:focus:ring-offset-ink-900"
-            onClick={() => setLightbox(true)}
-            title="Powiększ"
-            aria-label={`Powiększ obraz: ${f.name}`}
-          >
-            <img
-              src={src}
-              alt=""
-              className="h-full w-full object-cover transition group-hover:opacity-90"
-              onError={() => {
-                if (urlForCleanup.current) {
-                  URL.revokeObjectURL(urlForCleanup.current);
-                  urlForCleanup.current = null;
-                }
-                setSrc(null);
-                setUseFallback(true);
-              }}
-            />
-          </button>
-          {lightbox && (
-            <ImageLightbox url={src} name={f.name} onClose={() => setLightbox(false)} />
-          )}
-        </>
-      )}
-      {!shouldLoad && !useFallback && !src && fileIcon(f.name)}
+    <div ref={ref} className="h-11 w-11 shrink-0 rounded-xl bg-accent/15 text-lg">
+      <button
+        type="button"
+        className="group flex h-full w-full cursor-zoom-in items-center justify-center overflow-hidden rounded-xl border-0 p-0 focus:outline-none focus:ring-2 focus:ring-accent/50 focus:ring-offset-2 focus:ring-offset-paper-50 disabled:cursor-wait dark:focus:ring-offset-ink-900"
+        onClick={() => void openOriginal()}
+        disabled={opening}
+        title="Powiększ"
+        aria-label={opening ? `Wczytywanie obrazu: ${f.name}` : `Powiększ obraz: ${f.name}`}
+      >
+        {opening || (shouldLoad && !thumb && !thumbFailed) ? (
+          <span className="block size-8 animate-pulse rounded-md bg-ink-800/10 motion-reduce:animate-none dark:bg-paper-100/10" />
+        ) : thumb && !thumbFailed ? (
+          <img
+            src={thumb}
+            alt=""
+            className="h-full w-full object-cover transition group-hover:opacity-90"
+            onError={() => setThumbFailed(true)}
+          />
+        ) : (
+          <span aria-hidden>{fileIcon(f.name)}</span>
+        )}
+      </button>
+      {full && <ImageLightbox url={full} name={f.name} onClose={closeLightbox} />}
     </div>
   );
 }
@@ -1268,6 +1257,7 @@ export default function MaterialsPage() {
                           materialsAudioPlaying={materialsAudioPlaying}
                           materialsAudioLoadingId={materialsAudioLoadingId}
                           onMaterialsAudioClick={onMaterialsAudioClick}
+                          onError={setError}
                         />
                         <div className="min-w-0">
                           <p className="flex min-w-0 flex-wrap items-center gap-2 font-medium text-ink-900 dark:text-paper-50">

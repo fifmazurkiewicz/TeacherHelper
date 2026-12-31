@@ -8,6 +8,7 @@ import { useChatShell } from "@/hooks/useChatShell";
 import PendingApprovalPage from "@/pages/PendingApprovalPage";
 import { AssistantBackgroundChatBanner } from "./AssistantBackgroundChatBanner";
 import { Nav } from "./Nav";
+import { RouteBoundary } from "./RouteBoundary";
 
 type AuthState = "loading" | "authenticated" | "unauthenticated";
 
@@ -102,7 +103,9 @@ export function ProtectedLayout() {
         <div className="chat-app-shell flex min-h-0 flex-col overflow-hidden bg-paper-50 dark:bg-ink-950">
           <Nav />
           <div className="flex min-h-0 flex-1 flex-col">
-            <Outlet context={session} />
+            <RouteBoundary key={pathname}>
+              <Outlet context={session} />
+            </RouteBoundary>
           </div>
         </div>
       ) : (
@@ -114,7 +117,9 @@ export function ProtectedLayout() {
               adminLayout ? "max-w-7xl" : "max-w-5xl"
             }`}
           >
-            <Outlet context={session} />
+            <RouteBoundary key={pathname}>
+              <Outlet context={session} />
+            </RouteBoundary>
           </main>
         </>
       )}
