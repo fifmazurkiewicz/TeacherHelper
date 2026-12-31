@@ -13,7 +13,6 @@
 - `PATCH /v1/admin/users/{id}` — zmiana roli, rate limit, limit kosztu LLM, **Accept/Revoke** (`is_approved`). Admin nie może cofnąć dostępu własnego konta.
 - `DELETE /v1/admin/users/{id}/rate-limit` — reset indywidualnego limitu RPM.
 - `DELETE /v1/admin/users/{id}/llm-monthly-cost-limit` — przywrócenie domyślnego limitu kosztu (`DEFAULT_USER_LLM_MONTHLY_COST_LIMIT_USD`).
-- `POST /v1/admin/users/{id}/reset-password` — resetowanie hasła.
 - `GET /v1/admin/stats` — statystyki (użytkownicy, pliki, audyty).
 - `GET /v1/admin/monitoring` — pełny monitoring (LLM, koszt per user, incydenty, alerty).
 - `POST /v1/admin/alerts/test-webhook` — test webhooka.

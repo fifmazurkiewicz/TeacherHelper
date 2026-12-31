@@ -5,7 +5,7 @@ import {
   deleteAllMaterials,
   deleteMyAccount,
   downloadMyData,
-  setToken,
+  signOut,
   type AuthMe,
   type MonthlyLlmUsage,
 } from "@/lib/api";
@@ -43,7 +43,7 @@ export default function ProfilePage() {
     setPrivacyBusy("delete");
     try {
       await deleteMyAccount(confirmation);
-      await setToken(null);
+      await signOut();
       navigate("/login", { replace: true });
     } catch (e) {
       setError(e instanceof Error ? e.message : "Nie udało się usunąć konta");

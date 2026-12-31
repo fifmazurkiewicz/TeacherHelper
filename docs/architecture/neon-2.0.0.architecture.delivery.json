@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "receiptId": "ede458e6-d503-4cc1-9071-9e7796223567",
+  "status": "current",
+  "command": "deliver",
+  "type": "architecture",
+  "input": "/Users/Filip/dev/_harden/TeacherHelper-neon-pilot/docs/architecture/neon-2.0.0.architecture.json",
+  "output": "/Users/Filip/dev/_harden/TeacherHelper-neon-pilot/docs/architecture/neon-2.0.0.architecture.html",
+  "specification": {
+    "sha256": "337fbfb9f79ffbdd46ec80559a202a490264987db73c0b6ba6e92ab513cbc538",
+    "bytes": 4268
+  },
+  "artifact": {
+    "sha256": "5f11ee72fbb2942eebcad8fe858aa1b0adf0942392bd6887cc134fd8f396d69c",
+    "bytes": 760924
+  }
+}

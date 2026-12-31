@@ -76,3 +76,29 @@ def test_settings_normalize_supabase_sync_url(monkeypatch) -> None:
     settings = Settings()
     assert settings.database_url_sync.startswith("postgresql+psycopg://")
     assert settings.database_url.startswith("postgresql+asyncpg://")
+
+
+NEON_POOLED = (
+    "postgresql+asyncpg://neondb_owner:pw@ep-x-pooler.c-9.eu-central-1.aws.neon.tech/neondb"
+    "?sslmode=require&channel_binding=require"
+)
+
+
+def test_neon_connection_string_works_with_asyncpg() -> None:
+    from teacher_helper.config import async_database_url, asyncpg_connect_args
+
+    url = async_database_url(NEON_POOLED)
+    assert url == (
+        "postgresql+asyncpg://neondb_owner:pw@ep-x-pooler.c-9.eu-central-1.aws.neon.tech/neondb"
+        "?prepared_statement_cache_size=0"
+    )
+    assert asyncpg_connect_args(NEON_POOLED) == {"statement_cache_size": 0, "ssl": "require"}
+
+
+def test_disabled_ssl_and_plain_local_urls_pass_through() -> None:
+    from teacher_helper.config import async_database_url, asyncpg_connect_args
+
+    local = "postgresql+asyncpg://postgres:postgres@localhost:5432/teacher"
+    assert async_database_url(local) == local
+    assert asyncpg_connect_args(local) == {}
+    assert asyncpg_connect_args(f"{local}?sslmode=disable") == {}

@@ -1,5 +1,5 @@
 import { useNavigate } from "react-router-dom";
-import { setToken } from "@/lib/api";
+import { signOut } from "@/lib/api";
 import { ThemeToggle } from "@/components/ThemeToggle";
 
 type Props = {
@@ -12,7 +12,7 @@ export default function PendingApprovalPage({ checking = false, error = null, on
   const navigate = useNavigate();
 
   function logout() {
-    void setToken(null).then(() => navigate("/login"));
+    void signOut().then(() => navigate("/login"));
   }
 
   return (

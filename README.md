@@ -27,9 +27,9 @@ frontend/  → React 18 + Vite, Tailwind CSS
 - **Narzędzia pomocnicze:** wyszukiwanie w sieci (**Tavily**), opcjonalnie transkrypcja głosu (**xAI** STT), tokeny potwierdzające destrukcyjne akcje (JWT).
 - **Obserwowalność:** opcjonalnie **Langfuse** (trace zużycia LLM, embeddingów, generacji mediów tam gdzie zaimplementowano).
 
-## Wdrożenie (Vercel + Render + Supabase)
+## Wdrożenie (Vercel + Render + Supabase; 2.0.0: Neon w pilotażu)
 
-**Stack produkcyjny:** frontend na **Vercel** (`teacherhelper.fmazurkiewicz.dev`), backend na **Render** (`api-teacherhelper.fmazurkiewicz.dev`), baza + auth + pliki w **Supabase** (Postgres + pgvector + Storage).
+**Stack produkcyjny:** frontend na **Vercel** (`teacherhelper.fmazurkiewicz.dev`), backend na **Render** (`api-teacherhelper.fmazurkiewicz.dev`), baza + auth + pliki w **Supabase** (Postgres + pgvector + Storage). Wersja 2.0.0 na gałęzi `feature/neon-pilot` zastępuje Supabase Neonem (logowanie tylko przez Google) — patrz [ADR](docs/technical/decisions/neon-2-0-0.md) i [CHANGELOG](CHANGELOG.md).
 
 Checklist lokalny i produkcyjny: [docs/technical/local-setup.md](docs/technical/local-setup.md). Zmienne środowiskowe (same nazwy): [docs/technical/configuration.md](docs/technical/configuration.md).
 
@@ -139,7 +139,7 @@ Bez Poetry (venv + `pip install -r requirements.txt`): `python -m alembic upgrad
 
 To stworzy wszystkie tabele (users, projects, file_assets, file_chunks, conversations, messages, llm_usage_log, system_incidents).
 
-**Migracja `007` (opcjonalny użytkownik admin):** przed `upgrade head` ustaw **`ADMIN_SEED_EMAIL`** i **`ADMIN_SEED_PASSWORD`** w procesie (eksport w shellu / zmienne w CI). Plik **`.env` ładowany przez `get_settings()`** to **`.env` w katalogu głównym repozytorium** (`TeacherHelper/.env`, patrz `teacher_helper/config.py`) — nie myl go z `backend/.env` z instrukcji powyżej; możesz dopisać tam seed albo zexportować zmienne ręcznie przed Alembic. Jeśli ich nie ustawisz, migracja użyje **tylko-dev** fallbacku z kodu (`ChangeMeAdmin123!`) — **nie na produkcji**; możesz pominąć seed: `SKIP_ADMIN_SEED=1`. W bazie trafia wyłącznie **hash** hasła.
+**Migracja `007`:** od 2.0.0 nic nie robi (logowanie tylko przez Google). Admina wskazuje `ADMIN_EMAILS`; konto powstaje przy pierwszym logowaniu.
 
 ---
 
@@ -182,11 +182,8 @@ Aplikacja domyślnie: `http://127.0.0.1:18080` (`npm run dev`) — na części i
 ### Krok 10: Pierwsze użycie
 
 1. Otwórz `http://127.0.0.1:18080` w przeglądarce (albo `:3000` jeśli używasz `npm run dev:3000`)
-2. Zarejestruj się (pierwszy użytkownik dostaje rolę `teacher`)
-3. Aby nadać konto admin — w DBeaver:
-   ```sql
-   UPDATE users SET role = 'admin' WHERE email = 'twoj@email.pl';
-   ```
+2. Zaloguj się przez Google (nowe konto dostaje rolę `teacher` i czeka na akceptację)
+3. Konto admina: dodaj swój e-mail do `ADMIN_EMAILS` przed pierwszym logowaniem (jest od razu zatwierdzone)
 4. Przejdź do sekcji **Asystent** i napisz np. „Przygotuj scenariusz jasełek dla klasy 3"
 
 ---
@@ -268,15 +265,13 @@ W **backend** i **frontend** nie ma na razie wydzielonej, opisanej w README suit
 | Obszar | Działanie |
 |--------|-----------|
 | Backend | `GET /health` → `{"status":"ok"}` |
-| Auth | rejestracja, logowanie, `GET /v1/auth/me` |
+| Auth | logowanie Google (Neon Auth), `GET /v1/auth/me` |
 | Frontend | logowanie, **Asystent** — przykładowa wiadomość z odpowiedzią |
 | Integracje | wg potrzeb: upload pliku, czat z narzędziami — zgodnie z [ZASADY_I_WYMAGANIA](docs/ZASADY_I_WYMAGANIA.md) |
 
 ## Endpointy API
 
 - `GET /health` — status
-- `POST /v1/auth/register` — rejestracja
-- `POST /v1/auth/login` — logowanie (zwraca JWT)
 - `GET /v1/auth/me` — dane zalogowanego użytkownika
 - `GET/POST /v1/projects` — projekty
 - `GET/POST /v1/conversations` — rozmowy (historia czatu)

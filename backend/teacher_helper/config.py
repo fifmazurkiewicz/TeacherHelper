@@ -3,6 +3,7 @@ from __future__ import annotations
 from functools import lru_cache
 from pathlib import Path
 from typing import Literal, Self
+from urllib.parse import parse_qs, parse_qsl, urlencode, urlsplit, urlunsplit
 
 from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -31,15 +32,38 @@ def uses_transaction_pooler(database_url: str) -> bool:
     return ":6543" in lower or "pooler" in lower
 
 
-def asyncpg_connect_args(database_url: str) -> dict[str, int]:
-    """PgBouncer transaction pooling breaks asyncpg prepared statements."""
+# libpq-only query params (Neon/Supabase strings) that asyncpg.connect() rejects.
+_LIBPQ_ONLY_PARAMS = ("sslmode", "channel_binding")
+
+
+def _libpq_ssl_mode(database_url: str) -> str | None:
+    query = parse_qs(urlsplit(database_url).query)
+    values = query.get("sslmode")
+    return values[0] if values else None
+
+
+def _strip_libpq_params(database_url: str) -> str:
+    parts = urlsplit(database_url)
+    if not parts.query:
+        return database_url
+    kept = [(k, v) for k, v in parse_qsl(parts.query, keep_blank_values=True) if k not in _LIBPQ_ONLY_PARAMS]
+    return urlunsplit(parts._replace(query=urlencode(kept)))
+
+
+def asyncpg_connect_args(database_url: str) -> dict[str, int | str]:
+    """PgBouncer transaction pooling breaks asyncpg prepared statements; sslmode → asyncpg `ssl`."""
+    args: dict[str, int | str] = {}
     if uses_transaction_pooler(database_url):
-        return {"statement_cache_size": 0}
-    return {}
+        args["statement_cache_size"] = 0
+    ssl_mode = _libpq_ssl_mode(database_url)
+    if ssl_mode and ssl_mode != "disable":
+        args["ssl"] = ssl_mode
+    return args
 
 
 def async_database_url(database_url: str) -> str:
-    """Disable SQLAlchemy-level prepared statement cache for Supavisor/PgBouncer."""
+    """URL for asyncpg: libpq-only params removed; SQLAlchemy prepared cache off behind poolers."""
+    database_url = _strip_libpq_params(database_url)
     if not uses_transaction_pooler(database_url):
         return database_url
     if "prepared_statement_cache_size=" in database_url:
@@ -64,20 +88,29 @@ class Settings(BaseSettings):
     database_url: str = "postgresql+asyncpg://postgres:postgres@localhost:5432/teacher"
     database_url_sync: str = "postgresql+psycopg://postgres:postgres@localhost:5432/teacher"
 
-    # --- JWT (legacy dev — produkcja: Supabase Auth) ---
+    # --- Tokeny potwierdzeń zasobów (HS256, podpisywane przez backend) ---
     jwt_secret: str = "change-me-in-production-use-openssl-rand"
     jwt_algorithm: str = "HS256"
-    jwt_expire_hours: int = 168
 
-    # --- Supabase Auth (produkcja) ---
-    supabase_url: str | None = None
-    supabase_jwks_url: str | None = None
-    supabase_jwt_audience: str = "authenticated"
-    supabase_service_role_key: str | None = None
-    supabase_storage_bucket: str = "teacherhelper"
+    # --- Neon Auth (Managed Better Auth, logowanie tylko przez Google) ---
+    # NEON_AUTH_URL — adres Auth z konsoli Neon (np. https://ep-….neonauth….aws.neon.tech/neondb/auth)
+    neon_auth_url: str | None = None
+    # NEON_AUTH_JWKS_URL — opcjonalnie; domyślnie {NEON_AUTH_URL}/.well-known/jwks.json
+    neon_auth_jwks_url: str | None = None
+    # Usuwanie konta (RODO): Neon API, gałąź z użytkownikami Neon Auth
+    neon_api_key: str | None = None
+    neon_api_base_url: str = "https://console.neon.tech/api/v2"
+    neon_project_id: str | None = None
+    neon_branch_id: str | None = None
 
     # --- Storage plików ---
-    storage_backend: Literal["local", "supabase"] = "local"
+    # local — dysk (tylko dev); neon — Neon Object Storage (S3, path-style)
+    storage_backend: Literal["local", "neon"] = "local"
+    neon_storage_endpoint_url: str | None = None
+    neon_storage_region: str = "eu-central-1"
+    neon_storage_bucket: str = "teacherhelper"
+    neon_storage_access_key_id: str | None = None
+    neon_storage_secret_access_key: str | None = None
     storage_root: Path = Path("data/storage")
 
     # --- Retencja danych operacyjnych (treści użytkownika pozostają do ręcznego usunięcia/konta) ---
@@ -256,7 +289,9 @@ class Settings(BaseSettings):
             "tavily_api_key",
             "elevenlabs_api_key",
             "veo_api_key",
-            "supabase_service_role_key",
+            "neon_api_key",
+            "neon_storage_access_key_id",
+            "neon_storage_secret_access_key",
         ):
             val = getattr(self, name)
             if isinstance(val, str):

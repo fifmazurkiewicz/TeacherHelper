@@ -85,7 +85,7 @@ async def separate_vocals(
         })
     signed_url = getattr(_storage, "signed_url", None)
     if not callable(signed_url):
-        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, detail="Separacja wymaga storage z signed URL (Supabase).")
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, detail="Separacja wymaga storage z signed URL (STORAGE_BACKEND=neon).")
     gen = build_music_generator()
     submit = getattr(gen, "submit_vocal_separation", None) if gen else None
     if not callable(submit):

@@ -6,20 +6,19 @@ Rejestracja, logowanie, sesje, przypisanie ról. Dostarcza tożsamość użytkow
 
 ## Zaimplementowane
 
-- Rejestracja (e-mail + hasło, bcrypt), logowanie, JWT Bearer.
+- Logowanie tylko przez Google (Neon Auth, od 2.0.0); backend weryfikuje JWT Bearer (EdDSA, JWKS) i tworzy profil przy pierwszym żądaniu.
 - Endpoint `GET /v1/auth/me` (dane użytkownika, w tym `is_approved`).
 - Brama akceptacji: nowi użytkownicy logują się, ale funkcje `/v1/*` (poza `/me`) zwracają 403 `account_pending_approval` do czasu Accept admina.
 - Role: `teacher` (domyślna przy rejestracji), `admin` (nadawana w bazie / przez admina).
 - `ADMIN_EMAILS` — auto-rola admin i auto-akceptacja **tylko przy pierwszym insercie profilu**.
 - Admin guard (`require_admin`) + opcjonalny `X-Admin-Key`.
-- Resetowanie hasła użytkownika z panelu admina (`POST /v1/admin/users/{id}/reset-password`).
 - Security headers middleware (HSTS, X-Content-Type-Options, X-Frame-Options, Referrer-Policy).
 - Swagger/ReDoc wyłączony w trybie produkcyjnym (`DEBUG=false`).
 
 ## Zależności zewnętrzne (adaptery)
 
-- `python-jose` — JWT.
-- `bcrypt` — hashowanie haseł.
+- `PyJWT` (`cryptography`) — weryfikacja JWT Neon Auth (EdDSA) i tokenów potwierdzeń (HS256).
+- `httpx` — JWKS Neon Auth i Neon API (usuwanie użytkownika).
 
 ## Powiązania
 

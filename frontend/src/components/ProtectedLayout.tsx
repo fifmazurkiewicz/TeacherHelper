@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { Navigate, Outlet, useLocation } from "react-router-dom";
-import { ACCOUNT_PENDING_EVENT, api, getToken, type AuthMe } from "@/lib/api";
+import { ACCOUNT_PENDING_EVENT, api, type AuthMe } from "@/lib/api";
 import { AssistantActivityProvider } from "@/context/AssistantActivityContext";
-import { isSupabaseConfigured, supabase } from "@/lib/supabase";
+import { hasSession } from "@/lib/auth";
 import { useChatShell } from "@/hooks/useChatShell";
 import PendingApprovalPage from "@/pages/PendingApprovalPage";
 import { AssistantBackgroundChatBanner } from "./AssistantBackgroundChatBanner";
@@ -36,30 +36,13 @@ export function ProtectedLayout() {
 
   useEffect(() => {
     let cancelled = false;
-
-    async function checkLegacyAuth() {
-      if (cancelled) return;
-      setAuthState(getToken() ? "authenticated" : "unauthenticated");
-    }
-
-    if (isSupabaseConfigured && supabase) {
-      void supabase.auth.getSession().then(({ data }) => {
-        if (cancelled) return;
-        setAuthState(data.session ? "authenticated" : "unauthenticated");
+    hasSession()
+      .then((signedIn) => {
+        if (!cancelled) setAuthState(signedIn ? "authenticated" : "unauthenticated");
+      })
+      .catch(() => {
+        if (!cancelled) setAuthState("unauthenticated");
       });
-
-      const { data: subscription } = supabase.auth.onAuthStateChange((_event, session) => {
-        if (cancelled) return;
-        setAuthState(session ? "authenticated" : "unauthenticated");
-      });
-
-      return () => {
-        cancelled = true;
-        subscription.subscription.unsubscribe();
-      };
-    }
-
-    void checkLegacyAuth();
     return () => {
       cancelled = true;
     };

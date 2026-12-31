@@ -29,3 +29,7 @@ Backend: `tests/test_sentry_monitoring.py`, run `python -m pytest tests/test_sen
 ## Langfuse v4 compatibility
 
 Change-specific risk map and requirements: `.agent/context/changes/langfuse-v4/plan.md`. Use a real Langfuse client and in-memory OpenTelemetry exporter with synthetic UUIDs/content; never send test traffic to production or load real credentials. Verify generation emission, per-observation session/user propagation, token counts, isolation between conversations and calls without context, and optional disabled behavior. Dependency upgrades must agree across Poetry and Docker requirements.
+
+## Neon 2.0.0 pilot
+
+Change-specific risk map (R1–R7, ratings proposed, pending owner confirmation): `docs/superpowers/plans/2026-12-30-neon-pilot-2.0.0.md`. Highest risks: Google-only sign-in failing, forged or unverified tokens bypassing the approval gate, account deletion leaving a Neon Auth login (GDPR), and file download links that fail or never expire. Sign tokens in tests with a real Ed25519 key served from a local JWKS; mock only the HTTP transport to Neon, never the verifier. Use synthetic data; never load real Neon credentials in tests.

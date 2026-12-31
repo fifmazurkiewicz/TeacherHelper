@@ -8,7 +8,7 @@ Domyślna ścieżka dev: **bez Dockera** — natywny Postgres + backend Poetry +
 - Python 3.11+
 - [Poetry](https://python-poetry.org/)
 - Node.js 20+ i npm
-- PostgreSQL 15+ z rozszerzeniem **pgvector** (lokalnie) **lub** projekt Supabase Cloud (dev)
+- Projekt Neon (2.0.0): gałąź bazy z **pgvector**, Neon Auth z Google i opcjonalnie Object Storage; lokalny Postgres z pgvector nadal działa jako baza, ale logowanie zawsze wymaga Neon Auth
 - Pliki env: skopiuj `backend/.env.example` → `.env` w **korzeniu repo**; `frontend/.env.example` → `frontend/.env`
 
 Pełna lista nazw zmiennych: [configuration.md](./configuration.md).
@@ -21,10 +21,13 @@ Pełna lista nazw zmiennych: [configuration.md](./configuration.md).
 2. Włącz rozszerzenie: `CREATE EXTENSION IF NOT EXISTS vector;`
 3. Ustaw w `.env` (korzeń repo): `DATABASE_URL`, `DATABASE_URL_SYNC` → `localhost:5432`.
 
-**Opcja B — Supabase Cloud (dev)**
+**Opcja B — Neon (2.0.0, pilotaż)**
 
-1. Skopiuj connection string (Session mode / pooler dla produkcji; lokalnie możesz użyć direct lub dev pooler).
-2. Ustaw `DATABASE_URL` / `DATABASE_URL_SYNC` oraz zmienne `SUPABASE_*` z dashboardu.
+1. W konsoli Neon (gałąź `pilot`) skopiuj connection string z poolerem dla `DATABASE_URL` (`+asyncpg`) i bez poolera dla `DATABASE_URL_SYNC` (`+psycopg`, Alembic).
+2. Ustaw `NEON_AUTH_URL` (backend) i `VITE_NEON_AUTH_URL` (frontend). W Neon Auth dodaj zaufane domeny `http://127.0.0.1:18080` i `http://localhost:18080` i włącz Google (wspólna aplikacja deweloperska Neon).
+3. Dla plików w Neonie: `STORAGE_BACKEND=neon` i zmienne `NEON_STORAGE_*`; dla usuwania konta `NEON_API_KEY`, `NEON_PROJECT_ID`, `NEON_BRANCH_ID`.
+
+> **macOS (Apple Silicon):** znacznik platformy SQLAlchemy pomija `greenlet` dla `arm64`, więc `poetry install` go nie instaluje, a silnik async zgłasza „the greenlet library is required”. Doinstaluj lokalnie: `poetry run pip install greenlet`. CI i Render (Linux) nie są dotknięte.
 
 ## 2. Migracje
 
@@ -34,7 +37,7 @@ poetry install
 poetry run alembic upgrade head
 ```
 
-Na produkcji ustaw `SKIP_ADMIN_SEED=1` przed migracją (brak seeda admina).
+Od 2.0.0 migracje nie tworzą konta admina; ustaw `ADMIN_EMAILS`, a admin pojawi się po pierwszym logowaniu Google.
 
 ## 3. Backend
 
@@ -64,8 +67,8 @@ Dev proxy: żądania `/th-api/*` → `BACKEND_INTERNAL_URL` (domyślnie `http://
 |---|---|
 | `GET http://127.0.0.1:8080/api/health` | `200`, `{ "status": "ok", ... }` |
 | `GET http://127.0.0.1:8080/api/health/ready` | `200` gdy DB działa |
-| Frontend `http://localhost:5173` | strona logowania ładuje się |
-| Logowanie (Supabase Auth) | `GET /v1/auth/me` zwraca profil |
+| Frontend `http://127.0.0.1:18080` | strona logowania z przyciskiem Google |
+| Logowanie Google (Neon Auth) | `GET /v1/auth/me` zwraca profil; nowe konto widzi ekran oczekiwania na akceptację |
 
 ## 6. Definition of Done (lokalnie)
 

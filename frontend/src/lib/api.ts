@@ -1,11 +1,4 @@
-import {
-  getSupabaseAccessToken,
-  getSupabaseSessionToken,
-  isSupabaseConfigured,
-  supabase,
-} from "@/lib/supabase";
-
-const TOKEN_KEY = "th_access_token";
+import { getAccessToken, signOut as authSignOut } from "@/lib/auth";
 
 const API_BASE = (import.meta.env.VITE_API_URL as string | undefined)?.replace(/\/+$/, "") ?? "/th-api";
 
@@ -18,25 +11,12 @@ function buildUrl(path: string): string {
   return `${API_BASE}${p}`;
 }
 
-export function getToken(): string | null {
-  if (isSupabaseConfigured) return getSupabaseAccessToken();
-  return localStorage.getItem(TOKEN_KEY);
-}
-
-export async function setToken(token: string | null): Promise<void> {
-  if (isSupabaseConfigured) {
-    if (token == null || token === "") {
-      await supabase?.auth.signOut();
-    }
-    return;
-  }
-  if (token == null || token === "") localStorage.removeItem(TOKEN_KEY);
-  else localStorage.setItem(TOKEN_KEY, token);
+export async function signOut(): Promise<void> {
+  await authSignOut();
 }
 
 async function resolveAuthToken(): Promise<string | null> {
-  if (isSupabaseConfigured) return getSupabaseSessionToken();
-  return localStorage.getItem(TOKEN_KEY);
+  return getAccessToken();
 }
 
 type ApiInit = {

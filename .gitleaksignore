@@ -5,3 +5,7 @@
 dbbcd7dec3d9f335f6879b144e4727d66093f806:.env.example:generic-api-key:22
 3fa901a61e481c5758e7abdd13d8b3b2638202d6:README.md:generic-api-key:104
 3fa901a61e481c5758e7abdd13d8b3b2638202d6:backend/.env.example:generic-api-key:19
+# Synthetic test markers in backend tests (no real credentials); replaced in later commits.
+0773049c19cc6b33e7cf06ed7b29c9e14e7b5265:backend/tests/test_sentry_neon.py:generic-api-key:21
+0773049c19cc6b33e7cf06ed7b29c9e14e7b5265:backend/tests/test_sentry_neon.py:generic-api-key:22
+0773049c19cc6b33e7cf06ed7b29c9e14e7b5265:backend/tests/test_neon_api_flows.py:generic-api-key:118
