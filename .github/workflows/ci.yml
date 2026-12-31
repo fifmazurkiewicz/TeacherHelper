@@ -58,6 +58,9 @@ jobs:
       - name: Lint
         run: npm run lint
 
+      - name: Chat session isolation
+        run: npm run test:chat
+
       - name: Sentry transport/privacy regression
         run: npm run test:sentry
 
