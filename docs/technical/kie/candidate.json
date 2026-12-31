@@ -1,0 +1,213 @@
+{
+  "schema_version": 2,
+  "diagram_type": "workflow",
+  "meta": {
+    "title": "KIE vocal separation delivery",
+    "output": "docs/technical/kie/callback.html",
+    "quality_profile": "showcase",
+    "visual_preset": "signal-flow",
+    "repository": {
+      "url": "https://github.com/fifmazurkiewicz/TeacherHelper.git",
+      "revision": "a8fdaeefc90f0b64897896c96733b99fa2bed3a1"
+    }
+  },
+  "lanes": [
+    {
+      "id": "http",
+      "label": "Callback"
+    },
+    {
+      "id": "jobs",
+      "label": "Processing"
+    },
+    {
+      "id": "failure",
+      "label": "Recovery",
+      "variant": "exception"
+    }
+  ],
+  "nodes": [
+    {
+      "id": "delivery",
+      "lane": "http",
+      "col": 0,
+      "type": "external",
+      "label": "KIE webhook",
+      "sublabel": "Task ID + timestamp",
+      "width": 155,
+      "sources": [
+        {
+          "path": "backend/teacher_helper/adapters/http/routes_kie.py",
+          "line": 81,
+          "end_line": 98
+        }
+      ]
+    },
+    {
+      "id": "signature",
+      "lane": "http",
+      "col": 1,
+      "type": "security",
+      "label": "Verify signature",
+      "sublabel": "HMAC within 5 min",
+      "width": 155,
+      "sources": [
+        {
+          "path": "backend/teacher_helper/infrastructure/kie_webhook.py",
+          "line": 19,
+          "end_line": 32
+        }
+      ]
+    },
+    {
+      "id": "claim",
+      "lane": "jobs",
+      "col": 1,
+      "type": "database",
+      "label": "Lock task",
+      "sublabel": "Pending separation",
+      "width": 155,
+      "sources": [
+        {
+          "path": "backend/teacher_helper/adapters/http/routes_kie.py",
+          "line": 23,
+          "end_line": 36
+        }
+      ]
+    },
+    {
+      "id": "record",
+      "lane": "jobs",
+      "col": 2,
+      "type": "backend",
+      "label": "Read KIE record",
+      "sublabel": "Bearer + matching ID",
+      "width": 155,
+      "sources": [
+        {
+          "path": "backend/teacher_helper/infrastructure/music_kie.py",
+          "line": 248,
+          "end_line": 272
+        }
+      ]
+    },
+    {
+      "id": "download",
+      "lane": "jobs",
+      "col": 3,
+      "type": "security",
+      "label": "Download pair",
+      "sublabel": "HTTPS allowlist only",
+      "width": 155,
+      "sources": [
+        {
+          "path": "backend/teacher_helper/infrastructure/music_kie.py",
+          "line": 177,
+          "end_line": 193
+        }
+      ]
+    },
+    {
+      "id": "save",
+      "lane": "jobs",
+      "col": 4,
+      "type": "database",
+      "label": "Commit once",
+      "sublabel": "Files + completion",
+      "width": 155,
+      "sources": [
+        {
+          "path": "backend/teacher_helper/adapters/http/routes_kie.py",
+          "line": 39,
+          "end_line": 77
+        }
+      ]
+    },
+    {
+      "id": "retry",
+      "lane": "failure",
+      "col": 1,
+      "type": "messagebus",
+      "label": "Missing job",
+      "sublabel": "503 \u00b7 retry later",
+      "width": 155,
+      "sources": [
+        {
+          "path": "backend/teacher_helper/adapters/http/routes_kie.py",
+          "line": 28,
+          "end_line": 30
+        }
+      ]
+    },
+    {
+      "id": "cleanup",
+      "lane": "failure",
+      "col": 3,
+      "type": "backend",
+      "label": "Interrupted write",
+      "sublabel": "Clean up and retry",
+      "width": 155,
+      "sources": [
+        {
+          "path": "backend/teacher_helper/adapters/http/routes_kie.py",
+          "line": 68,
+          "end_line": 77
+        }
+      ]
+    }
+  ],
+  "edges": [
+    {
+      "id": "delivery-signature",
+      "from": "delivery",
+      "to": "signature",
+      "variant": "emphasis"
+    },
+    {
+      "id": "signature-claim",
+      "from": "signature",
+      "to": "claim",
+      "variant": "emphasis"
+    },
+    {
+      "id": "claim-record",
+      "from": "claim",
+      "to": "record",
+      "variant": "emphasis"
+    },
+    {
+      "id": "record-download",
+      "from": "record",
+      "to": "download",
+      "variant": "emphasis"
+    },
+    {
+      "id": "download-save",
+      "from": "download",
+      "to": "save",
+      "variant": "emphasis"
+    },
+    {
+      "id": "claim-retry",
+      "from": "claim",
+      "to": "retry",
+      "variant": "security",
+      "role": "error"
+    },
+    {
+      "id": "download-cleanup",
+      "from": "download",
+      "to": "cleanup",
+      "variant": "security",
+      "role": "error"
+    }
+  ],
+  "mainPath": [
+    "delivery",
+    "signature",
+    "claim",
+    "record",
+    "download",
+    "save"
+  ]
+}
