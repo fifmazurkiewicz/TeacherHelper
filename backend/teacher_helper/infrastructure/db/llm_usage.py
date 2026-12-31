@@ -215,6 +215,12 @@ async def record_usage_log(
         cost_usd=_to_decimal_usd(cost_usd),
         dry_run=dry_run,
     )
+    # Chat output may lose its conditional write after a provider has billed us.
+    usage_sessions = session.info.get("chat_usage_sessions")
+    if usage_sessions is not None:
+        async with usage_sessions.begin() as accounting:
+            accounting.add(row)
+        return
     session.add(row)
     await session.flush()
 

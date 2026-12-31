@@ -38,3 +38,9 @@ Ciężkie narzędzia czatu (grafika, muzyka, PPTX) mogą przekraczać timeout HT
 
 - Podwójny runner albo odświeżenie karty mogło odpalić KIE/Lyria drugi raz.
 - Job zostawiona w `running` po crashu procesu blokowała rozmowę bez limitu czasu.
+
+## 2026-12-31 — odzyskiwanie rozmów po przerwaniu zadania (B1)
+
+- Proces sprawdza zadania również co minutę, nawet gdy użytkownik tylko odpytuje o wynik. Po ponad 5 minutach w stanie `pending` lub ponad 15 minutach bez aktywności w stanie `running` zadanie przechodzi do `error`. Proces nie wznawia płatnej pracy.
+- Po przejęciu zadania runner odświeża `updated_at` co minutę w osobnej transakcji, dopóki trwa wykonanie i status to `running`. Próg mierzy brak sygnału życia procesu. Nie ogranicza czasu pracy dostawcy.
+- Odpowiedź i zmiany w rozmowie są zatwierdzane razem z przejściem `running → done`. Jeśli wygaszenie wygra wyścig, runner wycofuje transakcję. Koszty wywołań czatu zapisuje niezależnie w `llm_usage_log`. Obie krótkie operacje (sygnał życia i rozliczenie) wymagają wolnego połączenia z bazą.

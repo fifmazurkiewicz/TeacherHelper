@@ -47,6 +47,26 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
         return response
 
 
+REAP_INTERVAL_SECONDS = 60
+
+
+async def _reap_jobs() -> None:
+    try:
+        async with async_session_factory() as session:
+            n = await reap_stale_running_jobs(session)
+            if n:
+                await session.commit()
+                logger.info("Marked %s stale job(s) as error", n)
+    except Exception:
+        logger.error("Job reaper failed")
+
+
+async def _reaper_loop() -> None:
+    while True:
+        await asyncio.sleep(REAP_INTERVAL_SECONDS)
+        await _reap_jobs()
+
+
 @asynccontextmanager
 async def _lifespan(_app: FastAPI):
     stop_retention = asyncio.Event()
@@ -67,19 +87,15 @@ async def _lifespan(_app: FastAPI):
             except TimeoutError:
                 pass
 
-    try:
-        async with async_session_factory() as session:
-            n = await reap_stale_running_jobs(session)
-            if n:
-                await session.commit()
-                logger.info("Startup reaper marked %s stale running job(s) as error", n)
-    except Exception:
-        logger.exception("Startup job reaper failed")
+    await _reap_jobs()
+    reaper_task = asyncio.create_task(_reaper_loop())
     retention_task = asyncio.create_task(retention_loop())
     try:
         yield
     finally:
         stop_retention.set()
+        reaper_task.cancel()
+        await asyncio.gather(reaper_task, return_exceptions=True)
         await retention_task
 
 
