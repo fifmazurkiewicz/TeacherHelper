@@ -110,7 +110,7 @@ It should provide:
 - **Delete my account**.
 - A plain-language summary of retention periods.
 
-Destructive actions should require clear confirmation. Account deletion should require recent authentication where supported by Supabase Auth.
+Destructive actions should require clear confirmation. Account deletion should require recent authentication where supported by Neon Auth.
 
 ### 3.2 Complete data export
 
@@ -130,7 +130,7 @@ The export should be generated asynchronously if necessary. The user should see 
 
 Account deletion must cover more than the visible profile record. The backend should remove or anonymise, according to an approved policy:
 
-- The Supabase Auth identity.
+- The Neon Auth identity.
 - The application user record.
 - Conversations and messages.
 - Projects and topics.
@@ -180,7 +180,7 @@ Complete documents or complete user histories should not be sent when excerpts a
 
 The final Privacy Policy should describe only providers actually used in production. The review should verify the roles and configuration of at least:
 
-- Supabase for authentication, Postgres and storage.
+- Neon for Google sign-in, Postgres and S3-compatible object storage.
 - Render for the backend.
 - Vercel for the frontend.
 - OpenRouter and the selected model providers.

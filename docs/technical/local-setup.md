@@ -1,6 +1,6 @@
 # Lokalne uruchomienie TeacherHelper
 
-Delta względem [design spec](../superpowers/specs/2026-08-28-migracja-na-standard-vercel-render-supabase-design.md).  
+Architektura wersji 2.0.0 jest opisana w [ADR Neon](decisions/neon-2-0-0.md).
 Domyślna ścieżka dev: **bez Dockera** — natywny Postgres + backend Poetry + frontend Vite.
 
 ## Wymagania
@@ -21,11 +21,13 @@ Pełna lista nazw zmiennych: [configuration.md](./configuration.md).
 2. Włącz rozszerzenie: `CREATE EXTENSION IF NOT EXISTS vector;`
 3. Ustaw w `.env` (korzeń repo): `DATABASE_URL`, `DATABASE_URL_SYNC` → `localhost:5432`.
 
-**Opcja B — Neon (2.0.0, pilotaż)**
+**Opcja B — Neon (gałąź deweloperska)**
 
-1. W konsoli Neon (gałąź `pilot`) skopiuj connection string z poolerem dla `DATABASE_URL` (`+asyncpg`) i bez poolera dla `DATABASE_URL_SYNC` (`+psycopg`, Alembic).
-2. Ustaw `NEON_AUTH_URL` (backend) i `VITE_NEON_AUTH_URL` (frontend). W Neon Auth dodaj zaufane domeny `http://127.0.0.1:18080` i `http://localhost:18080` i włącz Google (wspólna aplikacja deweloperska Neon).
-3. Dla plików w Neonie: `STORAGE_BACKEND=neon` i zmienne `NEON_STORAGE_*`; dla usuwania konta `NEON_API_KEY`, `NEON_PROJECT_ID`, `NEON_BRANCH_ID`.
+1. W konsoli Neon (gałąź deweloperska, np. `pilot`) skopiuj connection string z poolerem dla `DATABASE_URL` (`+asyncpg`) i bez poolera dla `DATABASE_URL_SYNC` (`+psycopg`, Alembic).
+**Dla obu opcji**
+
+1. Ustaw `NEON_AUTH_URL` (backend) i `VITE_NEON_AUTH_URL` (frontend). W Neon Auth dodaj zaufane domeny `http://127.0.0.1:18080` i `http://localhost:18080` i włącz Google (wspólna aplikacja deweloperska Neon). Wyłącz logowanie e-mailem i hasłem.
+2. Dla plików w Neonie: `STORAGE_BACKEND=neon` i zmienne `NEON_STORAGE_*`; dla usuwania konta `NEON_API_KEY`, `NEON_PROJECT_ID`, `NEON_BRANCH_ID`.
 
 > **macOS (Apple Silicon):** znacznik platformy SQLAlchemy pomija `greenlet` dla `arm64`, więc `poetry install` go nie instaluje, a silnik async zgłasza „the greenlet library is required”. Doinstaluj lokalnie: `poetry run pip install greenlet`. CI i Render (Linux) nie są dotknięte.
 

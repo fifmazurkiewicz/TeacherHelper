@@ -1,11 +1,11 @@
 # Konfiguracja — zmienne środowiskowe
 
-Delta względem [design spec](../superpowers/specs/2026-08-28-migracja-na-standard-vercel-render-supabase-design.md).  
+Architektura wersji 2.0.0 jest opisana w [ADR Neon](decisions/neon-2-0-0.md).
 **Tylko nazwy** — wartości ustaw lokalnie w `.env` / Vercel / Render. Szablony: `backend/.env.example`, `frontend/.env.example`.
 
 Plik `.env` backendu wczytywany jest z **korzenia repozytorium** (nie z `backend/`).
 
-## 2.0.0 — Neon (pilotaż, [ADR](decisions/neon-2-0-0.md))
+## 2.0.0 — Neon
 
 Twarda wymiana Supabase na Neon. Wartości ustawia właściciel lokalnie; w repozytorium są tylko nazwy.
 
@@ -30,11 +30,13 @@ Twarda wymiana Supabase na Neon. Wartości ustawia właściciel lokalnie; w repo
 |---|---|
 | `VITE_NEON_AUTH_URL` | Adres Neon Auth (publiczny) |
 
+### Połączenia z bazą
+
+`DATABASE_URL` (pooler, `+asyncpg`) i `DATABASE_URL_SYNC` (połączenie bezpośrednie, `+psycopg`, Alembic) muszą wskazywać tę samą bazę. Na Render używaj gałęzi `production`, lokalnie osobnej gałęzi lub lokalnego Postgresa.
+
 ### Usunięte w 2.0.0
 
 `SUPABASE_URL`, `SUPABASE_JWKS_URL`, `SUPABASE_JWT_AUDIENCE`, `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_STORAGE_BUCKET`, `STORAGE_BACKEND=supabase`, `JWT_EXPIRE_HOURS`, `ADMIN_SEED_EMAIL`, `ADMIN_SEED_PASSWORD`, `ADMIN_SEED_DISPLAY_NAME`, `SKIP_ADMIN_SEED` (seed nic nie robi), `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`. `JWT_SECRET` i `JWT_ALGORITHM` zostają wyłącznie do tokenów potwierdzeń zasobów.
-
-`DATABASE_URL` (`+asyncpg`) i `DATABASE_URL_SYNC` (`+psycopg`) wskazują gałąź Neon (`pilot`).
 
 ## Historia: migracja na standard (2026-08, Supabase — zastąpione przez 2.0.0)
 
@@ -90,7 +92,7 @@ Twarda wymiana Supabase na Neon. Wartości ustawia właściciel lokalnie; w repo
 
 Backend (korzeń `.env`): `OPENROUTER_API_KEY`, `OPENROUTER_MODEL`, `OPENROUTER_MODULE_MODEL`, `OPENROUTER_IMAGE_MODEL`, `OPENAI_API_KEY`, `EMBEDDINGS_BACKEND`, `EMBEDDING_DIM`, `WEB_SEARCH_ENABLED` (domyślnie `false`), `TAVILY_API_KEY`, `KIE_API_KEY`, `ELEVENLABS_API_KEY`, `XAI_API_KEY`, `ADMIN_API_KEY`, `CORS_ORIGINS`, `DEFAULT_RATE_LIMIT_RPM`, limity LLM (`LLM_DAILY_*`, `DEFAULT_USER_LLM_DAILY_TOKEN_LIMIT`), chat context (`CHAT_*`), opcjonalnie Langfuse / alerty.
 
-Frontend (`frontend/.env`): `BACKEND_INTERNAL_URL`. Panel admina w SPA: rola admin w JWT (bez `VITE_ADMIN_API_KEY`).
+Frontend (`frontend/.env`): `BACKEND_INTERNAL_URL`. Panel admina w SPA: rola admin w profilu aplikacji (bez `VITE_ADMIN_API_KEY`).
 
 ## Platformy
 
@@ -99,9 +101,8 @@ Frontend (`frontend/.env`): `BACKEND_INTERNAL_URL`. Panel admina w SPA: rola adm
 | Render (backend) | Dashboard → Environment — wszystkie backendowe + `DATABASE_URL` przez pooler |
 | Vercel (frontend) | `VITE_*` + ewentualnie build env |
 | Neon (2.0.0) | Gałąź bazy, Neon Auth (Google, zaufane domeny, e-mail+hasło wyłączone), bucket, poświadczenia S3, klucz API |
-| Supabase (do przełączenia) | Auth providers (Google OAuth), Storage bucket, DB connection strings |
 
-Szczegóły wdrożenia: `.cursor/plans/2026-08-28-standard-deploy.md`.
+[Plan przełączenia na Neon](../superpowers/plans/2026-12-31-neon-production-cutover.md).
 
 ## Langfuse (opcjonalnie)
 

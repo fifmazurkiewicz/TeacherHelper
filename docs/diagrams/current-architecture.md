@@ -1,6 +1,6 @@
-# TeacherHelper — architecture (2.0.0, Neon pilot)
+# TeacherHelper — architecture (2.0.0, Neon)
 
-Production on `main` still runs on Supabase until the owner approves the switch; this branch documents 2.0.0.
+This diagram describes the code on `main` after PR #16.
 Detailed, validated diagram: [neon-2.0.0.architecture.html](../architecture/neon-2.0.0.architecture.html).
 
 ```mermaid
