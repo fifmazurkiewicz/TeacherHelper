@@ -85,3 +85,5 @@ cd frontend && npm run lint && npm run build
 - **Graft CLI** na Windows może być niesprawny — patrz `AGENTS.md`.
 - **Redis / Qdrant** nie są wymagane po migracji (pgvector + rate limit w Postgresie).
 - Sekrety API (OpenRouter, Tavily, KIE, ElevenLabs) — ustaw lokalnie w `.env`; nie commituj.
+
+Testy KIE uruchom w katalogu backend poleceniem `uv run pytest tests/test_kie.py`. Testy integracyjne używają lokalnych `initdb` i `pg_ctl` z PATH, tymczasowego gniazda Unix i atrap HTTP oraz storage. Bez tych narzędzi pytest pomija przypadki bazodanowe. Konfigurację webhooka i listy `KIE_AUDIO_HOSTS` opisuje [konfiguracja](configuration.md#kie--generacja-i-separacja-wokalu).

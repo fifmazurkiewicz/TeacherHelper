@@ -6,6 +6,7 @@ Dokumentacja: https://docs.kie.ai/suno-api/generate-music
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import logging
 from dataclasses import replace
@@ -13,6 +14,7 @@ from typing import Any
 
 import httpx
 
+from teacher_helper.config import get_settings
 from teacher_helper.infrastructure.db.llm_usage import record_langfuse_model_call_sync
 from teacher_helper.use_cases.ports import MusicGeneratorPort, MusicSubmitRequest, MusicSubmitResult
 
@@ -162,18 +164,33 @@ def build_kie_generate_body(req: MusicSubmitRequest) -> dict[str, Any]:
     return body
 
 
+def audio_identity(payload: dict[str, Any], url: str) -> str:
+    response = payload["data"]["response"]
+    for track in response.get("sunoData") or response.get("suno_data") or []:
+        if isinstance(track, dict) and str(track.get("audioUrl") or track.get("audio_url")).strip() == url:
+            if track.get("id"):
+                return str(track["id"])
+    # Signed query parameters can change between polls.
+    return "path:" + hashlib.sha256(url.split("?", 1)[0].encode()).hexdigest()
+
+
 async def download_audio_url(url: str, *, timeout: float = 180.0, max_bytes: int = 80 * 1024 * 1024) -> bytes:
-    """Pobiera plik audio z URL zwróconego przez KIE (np. ``audioUrl``)."""
-    u = (url or "").strip()
-    if not u:
-        raise ValueError("empty_audio_url")
-    async with httpx.AsyncClient(timeout=timeout, follow_redirects=True) as client:
-        r = await client.get(u)
-        r.raise_for_status()
-        data = r.content
-    if len(data) > max_bytes:
-        raise ValueError("audio_response_too_large")
-    return data
+    target = httpx.URL(url)
+    hosts = {h.strip().lower() for h in get_settings().kie_audio_hosts.split(",") if h.strip()}
+    if (target.scheme != "https" or target.host not in hosts or target.userinfo
+            or target.port not in (None, 443)):
+        raise ValueError("untrusted_audio_url")
+    data = bytearray()
+    async with httpx.AsyncClient(timeout=timeout, follow_redirects=False) as client:
+        async with client.stream("GET", target) as response:
+            response.raise_for_status()
+            async for chunk in response.aiter_bytes():
+                if len(data) + len(chunk) > max_bytes:
+                    raise ValueError("audio_response_too_large")
+                data.extend(chunk)
+    if not data:
+        raise ValueError("empty_audio")
+    return bytes(data)
 
 
 class KieMusicGenerator(MusicGeneratorPort):
@@ -221,10 +238,38 @@ class KieMusicGenerator(MusicGeneratorPort):
             payload = parsed if isinstance(parsed, dict) else {"_data": parsed}
         except json.JSONDecodeError:
             payload = {"code": r.status_code, "msg": text[:800], "data": None}
-        if r.is_error:
+        if _extract_kie_task_id(payload) not in (None, tid):
+            raise ValueError("unexpected_task_id")
+        if not r.is_success:
             payload["_http_error"] = r.status_code
             payload["_body"] = text[:1200]
         return payload
+
+    async def fetch_vocal_tracks(self, task_id: str) -> dict[str, str]:
+        async with httpx.AsyncClient(timeout=45.0, follow_redirects=False) as client:
+            response = await client.get(
+                f"{self._base}/api/v1/jobs/recordInfo", params={"taskId": task_id},
+                headers={"Authorization": f"Bearer {self._api_key}"},
+            )
+            response.raise_for_status()
+        payload = response.json()
+        data = payload["data"]
+        if (str(payload.get("code")) != "200" or data.get("taskId") != task_id
+                or data.get("state") != "success" or data.get("model") not in (None, "ai-music-api/separate-vocals")):
+            raise ValueError("invalid_vocal_record")
+        result = data["resultJson"]
+        if isinstance(result, str):
+            result = json.loads(result)
+        tracks = {}
+        for url in result["resultUrls"]:
+            path = httpx.URL(url).path.lower()
+            if path.endswith("_instrumental.mp3"):
+                tracks["instrumental"] = url
+            elif path.endswith(("_vocals.mp3", "_vocal.mp3")):
+                tracks["vocal"] = url
+        if len(tracks) != 2:
+            raise ValueError("incomplete_vocal_record")
+        return tracks
 
     async def submit_vocal_separation(
         self, *, audio_url: str, call_back_url: str | None = None,

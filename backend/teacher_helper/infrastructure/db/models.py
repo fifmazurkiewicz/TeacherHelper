@@ -220,3 +220,21 @@ class SystemIncidentORM(Base):
         ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True
     )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class KieTaskORM(Base):
+    __tablename__ = "kie_tasks"
+
+    task_id: Mapped[str] = mapped_column(String(200), primary_key=True)
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    # Only separation tasks have a source. Removing it also invalidates callbacks.
+    source_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("file_assets.id", ondelete="CASCADE"))
+    completed: Mapped[bool] = mapped_column(Boolean, server_default="false")
+
+
+class KieOutputORM(Base):
+    __tablename__ = "kie_outputs"
+
+    task_id: Mapped[str] = mapped_column(ForeignKey("kie_tasks.task_id", ondelete="CASCADE"), primary_key=True)
+    audio_id: Mapped[str] = mapped_column(String(256), primary_key=True)
+    file_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("file_assets.id", ondelete="CASCADE"), unique=True)
