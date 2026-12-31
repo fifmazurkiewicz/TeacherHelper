@@ -217,3 +217,9 @@ __marimo__/
 
 # graft's local graph cache — regenerable, not committed (run `graft build`).
 /graft/
+
+# Local worktrees and build caches
+/_harden/
+/.worktrees/
+.pnpm-store/
+*.tsbuildinfo

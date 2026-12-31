@@ -27,9 +27,9 @@ frontend/  → React 18 + Vite, Tailwind CSS
 - **Narzędzia pomocnicze:** wyszukiwanie w sieci (**Tavily**), opcjonalnie transkrypcja głosu (**xAI** STT), tokeny potwierdzające destrukcyjne akcje (JWT).
 - **Obserwowalność:** opcjonalnie **Langfuse** (trace zużycia LLM, embeddingów, generacji mediów tam gdzie zaimplementowano).
 
-## Wdrożenie (Vercel + Render + Supabase; 2.0.0: Neon w pilotażu)
+## Wdrożenie (Vercel + Render + Neon)
 
-**Stack produkcyjny:** frontend na **Vercel** (`teacherhelper.fmazurkiewicz.dev`), backend na **Render** (`api-teacherhelper.fmazurkiewicz.dev`), baza + auth + pliki w **Supabase** (Postgres + pgvector + Storage). Wersja 2.0.0 na gałęzi `feature/neon-pilot` zastępuje Supabase Neonem (logowanie tylko przez Google) — patrz [ADR](docs/technical/decisions/neon-2-0-0.md) i [CHANGELOG](CHANGELOG.md).
+Wersja 2.0.0 na `main` używa **Vercel** dla frontendu, **Render** dla API i **Neon** dla Postgres z pgvector, Neon Auth (tylko Google) i Object Storage (S3). Zobacz [ADR](docs/technical/decisions/neon-2-0-0.md) i [CHANGELOG](CHANGELOG.md).
 
 Checklist lokalny i produkcyjny: [docs/technical/local-setup.md](docs/technical/local-setup.md). Zmienne środowiskowe (same nazwy): [docs/technical/configuration.md](docs/technical/configuration.md).
 
@@ -40,8 +40,9 @@ Stara instrukcja GCP (`docs/GCP_KROK_PO_KROKU.md`, `deploy/gcp/`) jest **nieaktu
 ### Wymagania
 
 - **Python 3.11+** + **Poetry**
-- **Node.js 18+** i npm
-- **PostgreSQL 15+** z rozszerzeniem **pgvector** (lokalnie lub Supabase Cloud dev)
+- **Node.js 20+** i npm
+- **PostgreSQL 15+** z rozszerzeniem **pgvector** (lokalnie lub gałąź deweloperska Neon)
+- **Neon Auth** z Google również przy lokalnym Postgresie ([konfiguracja](docs/technical/local-setup.md))
 - Klucz **OpenRouter API** → https://openrouter.ai/keys
 - Klucz **OpenAI API** (embeddingi) → https://platform.openai.com/api-keys
 
@@ -111,20 +112,10 @@ poetry install
 ### Krok 5: Backend — konfiguracja (.env)
 
 ```powershell
-cp .env.example .env
+cp .env.example ../.env
 ```
 
-Otwórz `backend/.env` i uzupełnij **wymagane** klucze:
-
-```
-OPENROUTER_API_KEY=sk-or-...twój-klucz...
-OPENAI_API_KEY=sk-...twój-klucz...
-JWT_SECRET=wygeneruj-losowy-ciag-min-32-znaki
-```
-
-Reszta ma sensowne domyślne wartości.
-
-**Uwaga:** `Settings` w backendzie domyślnie wczytuje także plik **`.env` w katalogu głównym repozytorium** (`TeacherHelper/.env`). Jeśli coś „nie widzi” kluczy przy `alembic` lub innym uruchomieniu z innego katalogu, skopiuj te same wpisy do root `.env` albo ustaw zmienne w środowisku procesu.
+W pliku `.env` w korzeniu repo ustaw `DATABASE_URL`, `DATABASE_URL_SYNC`, `NEON_AUTH_URL`, `OPENROUTER_API_KEY` i `OPENAI_API_KEY`. Ustaw też losowy `JWT_SECRET` (minimum 32 znaki) dla tokenów potwierdzeń zasobów. Logowanie obsługuje Neon Auth. Zobacz [konfigurację](docs/technical/configuration.md) dla ustawień plików i usuwania konta.
 
 ---
 
@@ -164,7 +155,7 @@ cp .env.example .env.local
 npm install
 ```
 
-Skopiuj `frontend/.env.example` → `.env.local`. **Domyślnie** front woła API przez **`/th-api`** (Vite proxy na `BACKEND_INTERNAL_URL`, zwykle `http://127.0.0.1:8080`) — nie ustawiaj `VITE_API_URL`, chyba że celowo omijasz proxy.
+W `frontend/.env.local` ustaw `VITE_NEON_AUTH_URL` na adres z `NEON_AUTH_URL` backendu. **Domyślnie** front woła API przez **`/th-api`** (Vite proxy na `BACKEND_INTERNAL_URL`, zwykle `http://127.0.0.1:8080`) — nie ustawiaj `VITE_API_URL`, chyba że celowo omijasz proxy.
 
 ---
 

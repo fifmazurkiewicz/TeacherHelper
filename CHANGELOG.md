@@ -1,8 +1,8 @@
 # Changelog
 
-## 2.0.0 — pilotaż Neon (niewydany, gałąź `feature/neon-pilot`)
+## 2.0.0 — Neon (PR #16 włączony do `main`)
 
-Decyzja: [ADR neon-2-0-0](docs/technical/decisions/neon-2-0-0.md). Supabase i obecne wdrożenie zostają bez zmian do zgody właściciela na przełączenie; wycofanie = poprzedni tag.
+Decyzję i zasady wycofania opisuje [ADR Neon](docs/technical/decisions/neon-2-0-0.md).
 
 ### Zmiany niekompatybilne
 
@@ -10,7 +10,7 @@ Decyzja: [ADR neon-2-0-0](docs/technical/decisions/neon-2-0-0.md). Supabase i ob
 - Logowanie tylko przez Google. Usunięte: logowanie hasłem, rejestracja (`/v1/auth/register`, `/v1/auth/login`, strona `/register`), reset hasła w panelu admina (`POST /v1/admin/users/{id}/reset-password`).
 - Start od zera: bez migracji kont i danych z Supabase.
 - Migracja `007` nie tworzy już konta admina z hasłem; admin = `ADMIN_EMAILS`.
-- Nowe i usunięte zmienne: [configuration.md](docs/technical/configuration.md#200--neon-pilotaż-adr).
+- Nowe i usunięte zmienne: [configuration.md](docs/technical/configuration.md#200--neon).
 
 ### Bezpieczeństwo i prywatność
 
