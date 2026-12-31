@@ -1,0 +1,2 @@
+# B1 review · approve
+Independent read-only reviewer inspected changes from merge base 05a2cd4, callers, local PostgreSQL tests and fixtures. No blocking or actionable findings. Reviewed startup and periodic cleanup, heartbeat lifetime, conditional persistence, accounting and no replay. Existing in-process worker and access checks remain. No provider payloads added to diagnostics. Reviewer used reported focused passes, author ran full suite (evidence.md). Connection pressure under concurrent generation remains an operational risk. No load or live tests.

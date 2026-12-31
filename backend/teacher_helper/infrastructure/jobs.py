@@ -17,7 +17,7 @@ from teacher_helper.infrastructure.db.base import Base
 from teacher_helper.infrastructure.db.models import ConversationORM
 
 STALE_RUNNING_JOB_MESSAGE = (
-    "Zadanie utknęło (przekroczono limit czasu 15 minut). Spróbuj ponownie."
+    "Zadanie utknęło z powodu braku aktywności. Spróbuj ponownie."
 )
 
 
@@ -77,10 +77,21 @@ async def claim_job_running(session: AsyncSession, job_id: UUID) -> bool:
         .values(status=JobStatus.running.value, updated_at=datetime.now(timezone.utc))
         .returning(GenerationJobORM.id)
     )
-    claimed_id = result.scalar_one_or_none()
-    if claimed_id is not None:
-        return True
-    return bool(getattr(result, "rowcount", 0))
+    return result.scalar_one_or_none() is not None
+
+
+async def heartbeat_chat_job(session: AsyncSession, job_id: UUID) -> bool:
+    result = await session.execute(
+        update(GenerationJobORM)
+        .where(
+            GenerationJobORM.id == job_id,
+            GenerationJobORM.kind == "chat",
+            GenerationJobORM.status == JobStatus.running.value,
+        )
+        .values(updated_at=datetime.now(timezone.utc))
+        .returning(GenerationJobORM.id)
+    )
+    return result.scalar_one_or_none() is not None
 
 
 async def mark_job_running(session: AsyncSession, job_id: UUID) -> bool:

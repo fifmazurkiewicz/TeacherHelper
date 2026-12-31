@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import logging
 from datetime import datetime, timezone
 from uuid import UUID, uuid4
@@ -13,13 +14,34 @@ from teacher_helper.infrastructure.alert_webhook import send_alert_webhook
 from teacher_helper.infrastructure.db.llm_usage import LangfuseTraceContext
 from teacher_helper.infrastructure.db.models import ConversationORM, FileAssetORM, MessageORM
 from teacher_helper.infrastructure.db.session import async_session_factory
-from teacher_helper.infrastructure.jobs import claim_job_running, get_job, mark_job_done, mark_job_error
+from teacher_helper.infrastructure.jobs import (
+    claim_job_running,
+    get_job,
+    heartbeat_chat_job,
+    mark_job_done,
+    mark_job_error,
+)
 from teacher_helper.infrastructure.system_incidents import record_system_incident
 from teacher_helper.use_cases.conversation_context import build_history_with_rolling_summary, cap_orchestrator_history
 from teacher_helper.use_cases.error_reporting import report_error
 from teacher_helper.use_cases.provider_errors import CHAT_FAILURE_MESSAGE, FailureCode, ProviderError
 
 logger = logging.getLogger(__name__)
+
+
+HEARTBEAT_INTERVAL_SECONDS = 60
+
+
+async def _heartbeat(job_id: UUID) -> None:
+    while True:
+        await asyncio.sleep(HEARTBEAT_INTERVAL_SECONDS)
+        try:
+            async with async_session_factory() as session:
+                if not await heartbeat_chat_job(session, job_id):
+                    return
+                await session.commit()
+        except Exception:
+            logger.warning("Chat heartbeat failed for %s", job_id)
 
 
 async def run_chat_job(job_id: UUID, user_id: UUID, body: ChatRequest) -> None:
@@ -38,8 +60,11 @@ async def run_chat_job(job_id: UUID, user_id: UUID, body: ChatRequest) -> None:
             logger.info("Chat job %s not claimed (already running or finished)", job_id)
             return
 
+        heartbeat = None
         try:
             await session.commit()
+            heartbeat = asyncio.create_task(_heartbeat(job_id))
+            session.info["chat_usage_sessions"] = async_session_factory
 
             conv = await session.get(ConversationORM, conv_id)
             if conv is None or conv.user_id != user_id:
@@ -134,9 +159,13 @@ async def run_chat_job(job_id: UUID, user_id: UUID, body: ChatRequest) -> None:
                 "pending_project_creation": result.pending_project_creation,
                 "pending_project_deletion": result.pending_project_deletion,
             }
-            await mark_job_done(session, job_id, payload)
+            if not await mark_job_done(session, job_id, payload):
+                await session.rollback()
+                logger.warning("Discarded late chat result for %s", job_id)
+                return
             await session.commit()
         except Exception as exc:
+            await session.rollback()
             failure = exc if isinstance(exc, ProviderError) else ProviderError(FailureCode.UNKNOWN)
             diagnostics = {
                 "code": failure.code.value,
@@ -144,10 +173,11 @@ async def run_chat_job(job_id: UUID, user_id: UUID, body: ChatRequest) -> None:
                 "correlation_id": failure.correlation_id,
                 "job_id": str(job_id),
             }
-            report_error(failure)
-            logger.error("Chat job failed: %s", diagnostics)
             async with async_session_factory() as err_sess:
-                await mark_job_error(err_sess, job_id, CHAT_FAILURE_MESSAGE)
+                if not await mark_job_error(err_sess, job_id, CHAT_FAILURE_MESSAGE):
+                    return
+                report_error(failure)
+                logger.error("Chat job failed: %s", diagnostics)
                 await record_system_incident(
                     err_sess,
                     event_type="chat_job_error",
@@ -166,3 +196,7 @@ async def run_chat_job(job_id: UUID, user_id: UUID, body: ChatRequest) -> None:
                     **diagnostics,
                 }
             )
+        finally:
+            if heartbeat is not None:
+                heartbeat.cancel()
+                await asyncio.gather(heartbeat, return_exceptions=True)
