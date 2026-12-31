@@ -7,6 +7,8 @@ import re
 import zipfile
 from typing import Any
 
+from teacher_helper.infrastructure.text_extract import DocumentTooLarge, check_office_package
+
 # --- Normalizacja specyfikacji z LLM / z pliku JSON ---
 
 # Domyślna paleta (gdy brak / częściowy `theme` w specie)
@@ -490,6 +492,7 @@ def _extract_slide_images_from_presentation(prs: Any) -> dict[int, bytes]:
 def extract_pptx_slide_images(data: bytes) -> dict[int, bytes]:
     """Return one safe primary image from each content slide, keyed from zero."""
     try:
+        check_office_package(data)
         prs = _load_pptx(data)
     except Exception:
         return {}
@@ -726,7 +729,10 @@ def _pptx_to_spec_from_presentation(prs: Any, pictures: dict[int, bytes]) -> dic
 def pptx_to_spec_and_images(data: bytes) -> tuple[dict[str, Any] | None, dict[int, bytes]]:
     """Parse a PPTX once and return its editable spec and safe primary slide images."""
     try:
+        check_office_package(data)
         prs = _load_pptx(data)
+    except DocumentTooLarge:
+        raise
     except Exception:
         return None, {}
     pictures = _extract_slide_images_from_presentation(prs)

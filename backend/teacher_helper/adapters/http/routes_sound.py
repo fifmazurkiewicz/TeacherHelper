@@ -16,6 +16,7 @@ from teacher_helper.adapters.http.rate_limit import check_rate_limit
 from teacher_helper.adapters.http.schemas import FileResponse, SoundGenerateRequest
 from teacher_helper.config import get_settings
 from teacher_helper.infrastructure.db.budget import reserve
+from teacher_helper.infrastructure.db.file_cleanup import stage_object
 from teacher_helper.infrastructure.db.file_ops import index_file_content
 from teacher_helper.infrastructure.db.llm_usage import record_langfuse_model_call_sync
 from teacher_helper.infrastructure.db.models import FileAssetORM, FileCategory, FileStatus, ProjectORM
@@ -94,7 +95,7 @@ async def generate_sound(
         "elevenlabs_model": result.model,
     }
 
-    key = await _storage.put(result.audio_data, prefix=f"u/{user.id}")
+    key = await stage_object(session, _storage, result.audio_data, user.id)
     row = FileAssetORM(
         id=uuid4(),
         user_id=user.id,

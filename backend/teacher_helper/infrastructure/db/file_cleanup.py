@@ -52,8 +52,8 @@ async def cleanup_objects(sessions: async_sessionmaker, storage, batch: int = 50
             if live is None:
                 try:
                     await storage.delete(intent.storage_key)
-                except Exception:
-                    logger.warning("Object cleanup deferred")
+                except Exception as exc:
+                    logger.warning("Object cleanup deferred: %s", type(exc).__name__)
                     intent.due_at = func.now() + timedelta(minutes=1)
                     continue
             await session.delete(intent)

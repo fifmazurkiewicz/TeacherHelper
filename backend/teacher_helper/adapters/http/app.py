@@ -139,7 +139,7 @@ def create_app() -> FastAPI:
 
     @app.exception_handler(DocumentTooLarge)
     async def _document_limit(request: Request, exc: DocumentTooLarge) -> JSONResponse:
-        return JSONResponse(status_code=413, content={"detail": "Zbyt duży dokument po rozpakowaniu"})
+        return JSONResponse(status_code=413, content={"detail": str(exc)})
 
     @app.exception_handler(AccountingError)
     async def _accounting_error(request: Request, exc: AccountingError) -> JSONResponse:

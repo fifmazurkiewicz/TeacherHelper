@@ -38,10 +38,15 @@ class UploadRoute(APIRoute):
             bounded = Request(request.scope, receive)
             try:
                 await bounded.form(max_files=1, max_fields=8, max_part_size=FORM_OVERHEAD)
-            except (StarletteError, MultiPartException):
+            except StarletteError:
                 if remaining < 0:
                     raise HTTPException(413, "Zbyt duże żądanie") from None
                 raise
+            except Exception:
+                # Parser errors and disconnects, which FastAPI would otherwise map to 400.
+                if remaining < 0:
+                    raise HTTPException(413, "Zbyt duże żądanie") from None
+                raise HTTPException(400, "Nieprawidłowe dane formularza") from None
             return await handle(bounded)
 
         return limited
