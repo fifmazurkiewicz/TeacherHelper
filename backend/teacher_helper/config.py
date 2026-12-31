@@ -182,7 +182,8 @@ class Settings(BaseSettings):
     kie_music_audio_weight: float | None = None
     kie_music_persona_id: str | None = None
     kie_music_persona_model: str | None = None
-    # Opcjonalnie: klucz HMAC z https://kie.ai/settings — wtedy webhook weryfikuje X-Webhook-Signature.
+    kie_audio_hosts: str = "tempfile.aiquickdraw.com,cdn1.suno.ai,cdn2.suno.ai"
+    # Wymagany dla webhooka i separacji wokalu.
     kie_webhook_hmac_key: str | None = None
 
     # --- Admin ---

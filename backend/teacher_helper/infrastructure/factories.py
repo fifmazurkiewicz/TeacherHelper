@@ -6,10 +6,10 @@ Jeden plik z przejrzystym fallbackiem:
 from __future__ import annotations
 
 from teacher_helper.config import get_settings
+from teacher_helper.infrastructure.music_kie import KieMusicGenerator
 from teacher_helper.use_cases.ports import (
     ImageGeneratorPort,
     LlmClientPort,
-    MusicGeneratorPort,
     SoundGeneratorPort,
     VideoGeneratorPort,
 )
@@ -109,12 +109,11 @@ def build_video_generator() -> VideoGeneratorPort | None:
     )
 
 
-def build_music_generator() -> MusicGeneratorPort | None:
+def build_music_generator() -> KieMusicGenerator | None:
     """KIE.ai gdy ustawiony ``KIE_API_KEY`` — inaczej tylko plik TXT z promptem od LLM."""
     s = get_settings()
     if not (s.kie_api_key or "").strip():
         return None
-    from teacher_helper.infrastructure.music_kie import KieMusicGenerator
 
     return KieMusicGenerator(
         api_key=s.kie_api_key.strip(),  # type: ignore[arg-type]

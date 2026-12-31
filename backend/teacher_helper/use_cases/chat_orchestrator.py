@@ -23,18 +23,20 @@ from teacher_helper.infrastructure.db.file_ops import (
     persist_export_as_new_file,
     semantic_search_chunks,
 )
+from teacher_helper.infrastructure.db.kie_tasks import existing_output, lock_generation, register_generation
 from teacher_helper.infrastructure.db.llm_usage import (
     LangfuseTraceContext,
     record_langfuse_model_call_sync,
     record_llm_usage_event,
     record_usage_log,
 )
-from teacher_helper.infrastructure.db.models import FileAssetORM, FileStatus, ProjectORM, UserORM
+from teacher_helper.infrastructure.db.models import FileAssetORM, FileStatus, KieOutputORM, ProjectORM, UserORM
 from teacher_helper.infrastructure.export import text_to_docx, text_to_pdf, text_to_pptx
 from teacher_helper.infrastructure.lyria_openrouter import OpenRouterLyriaMusicGenerator
 from teacher_helper.infrastructure.music_kie import (
     KIE_STATUSES_WITH_POSSIBLE_AUDIO,
     KIE_TERMINAL_FAIL_STATUSES,
+    audio_identity,
     download_audio_url,
     parse_task_record,
 )
@@ -2875,7 +2877,7 @@ class ChatOrchestratorUseCase:
         result = None
         kie_saved = 0
         lyria_saved = 0
-        kie_saved_files: list[tuple[int, bytes, str]] = []
+        kie_saved_files: list[tuple[int, bytes, str, str]] = []
         lyria_wav_files: list[tuple[int, bytes]] = []
 
         if self._music_gen:
@@ -2901,6 +2903,7 @@ class ChatOrchestratorUseCase:
                 extra["kie_http_status"] = result.http_status
                 extra["kie_response"] = result.payload
                 if result.ok and result.task_id:
+                    await register_generation(session, result.task_id, user_id)
                     extra["kie_task_id"] = result.task_id
                     await _record_model_cost_usd(
                         session,
@@ -2921,7 +2924,7 @@ class ChatOrchestratorUseCase:
             self._music_gen
             and result
             and result.ok
-            and result.task_id
+            and extra.get("kie_task_id")
             and s.kie_music_poll_timeout_seconds > 0
         ):
             fetch = getattr(self._music_gen, "fetch_task_record", None)
@@ -2945,7 +2948,7 @@ class ChatOrchestratorUseCase:
                             try:
                                 mp3_b = await download_audio_url(url)
                                 extra[f"kie_audio_downloaded_from_{idx}"] = url
-                                kie_saved_files.append((idx, mp3_b, url))
+                                kie_saved_files.append((idx, mp3_b, url, audio_identity(rec, url)))
                                 kie_saved += 1
                             except Exception as dl_exc:
                                 logger.warning("KIE audio download failed #%s: %s", idx, dl_exc)
@@ -3067,7 +3070,15 @@ class ChatOrchestratorUseCase:
             index_override=api_prompt[:12000],
         )
         out: list[UUID] = [txt_id]
-        for idx, mp3_b, url in kie_saved_files:
+        if kie_saved_files and not await lock_generation(session, extra["kie_task_id"], user_id):
+            raise RuntimeError("Missing KIE receipt")
+        for idx, mp3_b, url, audio_id in kie_saved_files:
+            task_id = extra["kie_task_id"]
+            previous = await existing_output(session, task_id, audio_id)
+            if previous:
+                if previous not in out:
+                    out.append(previous)
+                continue
             mp3_extra: dict[str, Any] = {
                 "module": "music",
                 "tool_args": tool_args,
@@ -3083,6 +3094,7 @@ class ChatOrchestratorUseCase:
                 extra=mp3_extra,
                 index_override=idx_text,
             )
+            session.add(KieOutputORM(task_id=task_id, audio_id=audio_id, file_id=mp3_id))
             out.append(mp3_id)
         for variant_index, wav_b in lyria_wav_files:
             wav_extra: dict[str, Any] = {
@@ -3105,7 +3117,7 @@ class ChatOrchestratorUseCase:
             self._music_gen
             and result
             and result.ok
-            and result.task_id
+            and extra.get("kie_task_id")
             and s.kie_music_poll_timeout_seconds > 0,
         )
         music_providers_configured = bool(self._music_gen) or bool(

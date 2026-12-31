@@ -115,3 +115,10 @@ Backend używa SDK Python `4.15.5`, zgodnego z Langfuse Cloud v4 (wymagane minim
 | `LANGFUSE_HOST` | Domyślnie `https://cloud.langfuse.com` (SDK v4: `base_url`; region US: `https://us.cloud.langfuse.com`) |
 
 Obserwacje z backendu mają `environment=production` — w UI Langfuse ustaw filtr Environment na **production** (lub „All”). Test: `POST /v1/admin/alerts/test-langfuse`.
+
+### KIE — generacja i separacja wokalu
+
+- Backend wymaga `KIE_API_KEY` i publicznego `KIE_MUSIC_CALLBACK_URL` z końcówką `/v1/webhooks/kie/music`. Ustaw `KIE_WEBHOOK_HMAC_KEY` zgodnie z [konfiguracją KIE](https://docs.kie.ai/common-api/webhook-verification). Bez klucza webhook i zlecanie separacji zwracają 503. Podpis obejmuje ID i czas w sekundach, dopuszczalne odchylenie wynosi 300 s.
+- `KIE_AUDIO_HOSTS` to dokładne nazwy hostów oddzielone przecinkami. Brak zmiennej oznacza `tempfile.aiquickdraw.com,cdn1.suno.ai,cdn2.suno.ai`. Pusta lista blokuje pobieranie. Dozwolony jest wyłącznie HTTPS na porcie 443 bez przekierowań. Przed wdrożeniem sprawdź hosty używane na koncie KIE.
+- Od migracji `018_kie_tasks` import wymaga zarejestrowanego właściciela. Starsze ID zwracają 404, istniejące pliki pozostają dostępne. Ponowny import tego samego nagrania zwraca istniejący plik w jego pierwotnym projekcie.
+- Przy separacji webhook wyzwala odczyt [rekordu KIE](https://docs.kie.ai/suno-api/separate-vocals). Zapis obu ścieżek i ukończenie zadania są jedną transakcją PostgreSQL. Powtórzenie po sukcesie zwraca 200 bez pobierania. Brak wpisu przy wczesnym callbacku daje 503, a przerwany zapis 502. Ponowienie wymaga kolejnej ważnej dostawy. Awaria procesu lub utrata potwierdzenia transakcji może pozostawić obiekt bez wpisu w bazie.

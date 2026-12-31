@@ -17,11 +17,20 @@ from teacher_helper.adapters.http.rate_limit import check_rate_limit
 from teacher_helper.adapters.http.schemas import FileResponse, KieMusicImportByTaskRequest
 from teacher_helper.config import get_settings
 from teacher_helper.infrastructure.db.file_ops import index_file_content
-from teacher_helper.infrastructure.db.models import FileAssetORM, FileCategory, FileStatus, ProjectORM
+from teacher_helper.infrastructure.db.kie_tasks import existing_output, lock_generation
+from teacher_helper.infrastructure.db.models import (
+    FileAssetORM,
+    FileCategory,
+    FileStatus,
+    KieOutputORM,
+    KieTaskORM,
+    ProjectORM,
+)
 from teacher_helper.infrastructure.factories import build_music_generator
 from teacher_helper.infrastructure.music_kie import (
     KIE_STATUSES_WITH_POSSIBLE_AUDIO,
     KIE_TERMINAL_FAIL_STATUSES,
+    audio_identity,
     download_audio_url,
     parse_task_record,
 )
@@ -83,6 +92,8 @@ async def separate_vocals(
             "code": "CONFIRMATION_REQUIRED",
             "message": "Potwierdź operację przed wysłaniem pliku do KIE.",
         })
+    if not (s.kie_webhook_hmac_key or "").strip():
+        raise HTTPException(503, detail="Webhook KIE wyłączony")
     signed_url = getattr(_storage, "signed_url", None)
     if not callable(signed_url):
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, detail="Separacja wymaga storage z signed URL (STORAGE_BACKEND=neon).")
@@ -94,6 +105,7 @@ async def separate_vocals(
     result = await submit(audio_url=source_url, call_back_url=s.kie_music_callback_url)
     if not result.ok or not result.task_id:
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, detail=result.error_detail or "KIE nie przyjął zadania.")
+    session.add(KieTaskORM(task_id=result.task_id, user_id=user.id, source_id=row.id))
     extra = dict(row.extra or {})
     extra["kie_vocal_separation_task_id"] = result.task_id
     extra["kie_vocal_separation_status"] = "submitted"
@@ -113,6 +125,9 @@ async def import_kie_music_by_task(
     task_id = body.task_id.strip()
     if not task_id:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, detail="Pusty task_id")
+
+    if await lock_generation(session, task_id, user.id) is None:
+        raise HTTPException(404, detail="Zadanie nie znalezione")
 
     pid = body.project_id
     if pid is not None:
@@ -151,6 +166,14 @@ async def import_kie_music_by_task(
         last_st = st
         if urls and st in KIE_STATUSES_WITH_POSSIBLE_AUDIO:
             audio_url = urls[0]
+            audio_id = audio_identity(rec, audio_url)
+            previous = await existing_output(session, task_id, audio_id)
+            if previous:
+                saved = await session.get(FileAssetORM, previous)
+                if saved and saved.user_id == user.id:
+                    await session.commit()
+                    return saved
+                raise HTTPException(404, detail="Plik nie znaleziony")
             try:
                 mp3_bytes = await download_audio_url(audio_url)
             except Exception as exc:
@@ -198,6 +221,7 @@ async def import_kie_music_by_task(
     )
     session.add(row)
     await session.flush()
+    session.add(KieOutputORM(task_id=task_id, audio_id=audio_id, file_id=row.id))
     idx = f"KIE import task={task_id}\n{audio_url or ''}".strip()
     await index_file_content(session, row, idx.encode("utf-8"), name)
     await session.commit()
