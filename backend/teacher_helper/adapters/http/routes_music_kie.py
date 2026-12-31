@@ -16,6 +16,7 @@ from teacher_helper.adapters.http.deps import ApprovedUser, DbSession
 from teacher_helper.adapters.http.rate_limit import check_rate_limit
 from teacher_helper.adapters.http.schemas import FileResponse, KieMusicImportByTaskRequest
 from teacher_helper.config import get_settings
+from teacher_helper.infrastructure.db.budget import reserve
 from teacher_helper.infrastructure.db.file_ops import index_file_content
 from teacher_helper.infrastructure.db.kie_tasks import existing_output, lock_generation
 from teacher_helper.infrastructure.db.models import (
@@ -102,15 +103,19 @@ async def separate_vocals(
     if not callable(submit):
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, detail="KIE nie jest skonfigurowane.")
     source_url = await signed_url(row.storage_key, expires_in=3600)
-    result = await submit(audio_url=source_url, call_back_url=s.kie_music_callback_url)
-    if not result.ok or not result.task_id:
-        raise HTTPException(status.HTTP_502_BAD_GATEWAY, detail=result.error_detail or "KIE nie przyjął zadania.")
-    session.add(KieTaskORM(task_id=result.task_id, user_id=user.id, source_id=row.id))
-    extra = dict(row.extra or {})
-    extra["kie_vocal_separation_task_id"] = result.task_id
-    extra["kie_vocal_separation_status"] = "submitted"
-    row.extra = extra
-    await session.commit()
+    async with reserve(session, user.id, s.kie_music_estimated_cost_usd) as hold:
+        result = await submit(audio_url=source_url, call_back_url=s.kie_music_callback_url)
+        if not result.ok or not result.task_id:
+            raise HTTPException(status.HTTP_502_BAD_GATEWAY, detail=result.error_detail or "KIE nie przyjął zadania.")
+        try:
+            session.add(KieTaskORM(task_id=result.task_id, user_id=user.id, source_id=row.id))
+            extra = dict(row.extra or {})
+            extra["kie_vocal_separation_task_id"] = result.task_id
+            extra["kie_vocal_separation_status"] = "submitted"
+            row.extra = extra
+            await session.commit()
+        finally:
+            await hold.media("kie.ai", "vocal_separation", "music_separation")
     return {"task_id": result.task_id, "status": "submitted"}
 
 

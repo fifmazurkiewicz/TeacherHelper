@@ -238,3 +238,12 @@ class KieOutputORM(Base):
     task_id: Mapped[str] = mapped_column(ForeignKey("kie_tasks.task_id", ondelete="CASCADE"), primary_key=True)
     audio_id: Mapped[str] = mapped_column(String(256), primary_key=True)
     file_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("file_assets.id", ondelete="CASCADE"), unique=True)
+
+
+class LlmBudgetReservationORM(Base):
+    __tablename__ = "llm_budget_reservations"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    amount: Mapped[Decimal] = mapped_column(Numeric(16, 8))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))

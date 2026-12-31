@@ -12,8 +12,10 @@ from uuid import UUID, uuid4
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from teacher_helper.config import get_settings
+from teacher_helper.infrastructure.db.budget import TEXT_USD, Reservation, reserve
 from teacher_helper.infrastructure.db.models import LlmUsageLogORM
-from teacher_helper.use_cases.ports import LlmCompletion
+from teacher_helper.infrastructure.llm_stub import StubLlmClient
+from teacher_helper.use_cases.ports import LlmClientPort, LlmCompletion
 
 logger = logging.getLogger(__name__)
 
@@ -201,6 +203,7 @@ async def record_usage_log(
     total_tokens: int | None = None,
     cost_usd: float | Decimal | None = None,
     dry_run: bool = False,
+    reservation: Reservation | None = None,
 ) -> None:
     row = LlmUsageLogORM(
         id=uuid4(),
@@ -215,6 +218,9 @@ async def record_usage_log(
         cost_usd=_to_decimal_usd(cost_usd),
         dry_run=dry_run,
     )
+    if reservation is not None:
+        await reservation.finish(row)
+        return
     # Chat output may lose its conditional write after a provider has billed us.
     usage_sessions = session.info.get("chat_usage_sessions")
     if usage_sessions is not None:
@@ -315,9 +321,45 @@ def _emit_langfuse_sync(
         logger.exception("Langfuse: zapis obserwacji nie powiódł się")
 
 
+async def billed_completion(
+    session: AsyncSession,
+    client: LlmClientPort,
+    *,
+    user_id: UUID,
+    call_kind: str,
+    system_text: str,
+    user_text: str,
+    module_name: str | None = None,
+    messages: list[dict[str, Any]] | None = None,
+    tools: list[dict[str, Any]] | None = None,
+    dry_run: bool = False,
+    trace_context: LangfuseTraceContext | None = None,
+) -> LlmCompletion:
+    if dry_run:
+        client = StubLlmClient()
+
+    async def run(hold: Reservation | None) -> LlmCompletion:
+        if messages is None:
+            result = await client.complete(system_text, user_text)
+        else:
+            result = await client.complete_with_tools(system_text, messages, tools or [])
+        await record_llm_usage_event(
+            session, user_id=user_id, call_kind=call_kind, module_name=module_name,
+            completion=result, system_text=system_text, user_text=user_text,
+            dry_run=dry_run, trace_context=trace_context, reservation=hold,
+        )
+        return result
+
+    if isinstance(client, StubLlmClient):
+        return await run(None)
+    async with reserve(session, user_id, TEXT_USD) as hold:
+        return await run(hold)
+
+
 async def record_llm_usage_event(
     session: AsyncSession,
     *,
+    reservation: Reservation | None,
     user_id: UUID | None,
     call_kind: str,
     module_name: str | None,
@@ -340,6 +382,7 @@ async def record_llm_usage_event(
         total_tokens=total,
         cost_usd=completion.cost_usd,
         dry_run=dry_run,
+        reservation=reservation,
     )
     if dry_run:
         return

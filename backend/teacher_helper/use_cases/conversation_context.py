@@ -9,7 +9,7 @@ from uuid import UUID
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from teacher_helper.config import Settings, get_settings
-from teacher_helper.infrastructure.db.llm_usage import LangfuseTraceContext, record_llm_usage_event
+from teacher_helper.infrastructure.db.llm_usage import LangfuseTraceContext, billed_completion
 from teacher_helper.infrastructure.db.models import ConversationORM, MessageORM
 from teacher_helper.use_cases.ports import LlmClientPort
 
@@ -171,7 +171,10 @@ async def build_history_with_rolling_summary(
         else:
             chunk = _format_chunk_for_summary(pairs, prev_covers, head_count)
             user_prompt = _summary_user_prompt(prev_summary, chunk, prev_covers, head_count)
-            comp = await summary_llm.complete(SUMMARY_SYSTEM, user_prompt)
+            comp = await billed_completion(
+                session, summary_llm, user_id=user_id, call_kind="conversation_summary",
+                system_text=SUMMARY_SYSTEM, user_text=user_prompt, trace_context=trace_context,
+            )
             summary_text = (comp.text or "").strip() or prev_summary
             new_covers = head_count
             blob = {
@@ -180,17 +183,6 @@ async def build_history_with_rolling_summary(
                 "updated_at": datetime.now(timezone.utc).isoformat(),
             }
             _merge_conv_extra(conv, blob)
-            await record_llm_usage_event(
-                session,
-                user_id=user_id,
-                call_kind="conversation_summary",
-                module_name=None,
-                completion=comp,
-                system_text=SUMMARY_SYSTEM,
-                user_text=user_prompt,
-                dry_run=dry_run,
-                trace_context=trace_context,
-            )
         logger.info(
             "conversation context: folded head=%d tail=%d dry_run=%s",
             head_count,
