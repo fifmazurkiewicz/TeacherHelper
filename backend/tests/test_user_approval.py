@@ -1,13 +1,23 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
 from uuid import uuid4
 
+import httpx
 import pytest
 from fastapi import HTTPException
+from opentelemetry import trace
+from opentelemetry.sdk.trace import TracerProvider
+from opentelemetry.sdk.trace.export import SimpleSpanProcessor
+from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 
+from teacher_helper.adapters.http import create_app
 from teacher_helper.adapters.http.deps import (
     ACCOUNT_PENDING_APPROVAL,
+    get_current_user,
+    get_db_session,
     initial_is_approved_for_email,
     require_approved_user,
 )
@@ -68,33 +78,42 @@ def test_admin_can_accept_other_user() -> None:
     assert_can_set_approval(admin, target, True)
 
 
-def _dep_names(path: str, method: str) -> set[str]:
-    from teacher_helper.adapters.http import create_app
-
-    names: set[str] = set()
-    for route in create_app().routes:
-        if getattr(route, "path", None) != path:
-            continue
-        methods = getattr(route, "methods", None) or set()
-        if method not in methods:
-            continue
-        stack = [route.dependant]
-        while stack:
-            cur = stack.pop()
-            if cur.call is not None:
-                name = getattr(cur.call, "__name__", None)
-                if isinstance(name, str):
-                    names.add(name)
-            stack.extend(cur.dependencies)
-    return names
+async def _request_as(user: UserORM, method: str, path: str, **kwargs: object) -> httpx.Response:
+    """Prawdziwa aplikacja i prawdziwa bramka; podmienione tylko uwierzytelnienie i baza."""
+    app = create_app()
+    app.dependency_overrides[get_current_user] = lambda: user
+    app.dependency_overrides[get_db_session] = lambda: SimpleNamespace(refresh=AsyncMock())
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
+        return await client.request(method, path, **kwargs)
 
 
-def test_chat_route_requires_approval() -> None:
-    names = _dep_names("/v1/chat", "POST")
-    assert "require_approved" in names
+async def test_chat_route_requires_approval() -> None:
+    response = await _request_as(_user(approved=False), "POST", "/v1/chat", json={"message": "hej"})
+    assert response.status_code == 403
+    assert response.json() == {"detail": ACCOUNT_PENDING_APPROVAL}
 
 
-def test_me_route_does_not_require_approval() -> None:
-    names = _dep_names("/v1/auth/me", "GET")
-    assert "get_current_user" in names
-    assert "require_approved" not in names
+async def test_chat_route_lets_approved_user_past_the_gate() -> None:
+    # Pusty body: 422 z walidacji dowodzi, że zaakceptowane konto nie dostaje 403.
+    response = await _request_as(_user(approved=True), "POST", "/v1/chat", json={})
+    assert response.status_code == 422
+
+
+async def test_me_route_does_not_require_approval() -> None:
+    user = _user(approved=False)
+    response = await _request_as(user, "GET", "/v1/auth/me")
+    assert response.status_code == 200
+    assert response.json()["is_approved"] is False
+
+
+async def test_requests_are_not_traced_through_global_otel_provider(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Langfuse rejestruje globalnego providera; żądania HTTP nie mogą do niego trafiać.
+    sink = InMemorySpanExporter()
+    provider = TracerProvider()
+    provider.add_span_processor(SimpleSpanProcessor(sink))
+    monkeypatch.setattr(trace, "get_tracer_provider", lambda: provider)
+
+    response = await _request_as(_user(approved=False), "GET", "/v1/auth/me")
+
+    assert response.status_code == 200
+    assert sink.get_finished_spans() == ()

@@ -4,7 +4,7 @@ version = "2.0.0"
 description = "Asystent Nauczyciela AI — backend (FastAPI + Neon Postgres/pgvector + Neon Auth + Neon Object Storage)"
 requires-python = ">=3.11,<4"
 dependencies = [
-    "fastapi>=0.109.0,<1",
+    "fastapi>=0.169.1,<1",
     "uvicorn[standard]>=0.27.0,<1",
     "sqlalchemy[asyncio]>=2.0.25,<3",
     "asyncpg>=0.29.0,<1",

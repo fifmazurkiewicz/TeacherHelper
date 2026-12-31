@@ -123,6 +123,9 @@ def create_app() -> FastAPI:
         docs_url="/docs" if s.openapi_docs else None,
         redoc_url="/redoc" if s.openapi_docs else None,
         lifespan=_lifespan,
+        # FastAPI >= 0.142 śledzi żądania przez globalnego providera OpenTelemetry, a tego ustawia
+        # Langfuse. Zostaje tylko telemetria, którą mamy świadomie (Langfuse dla LLM, Sentry dla błędów).
+        telemetry={"tracing": False, "metrics": False, "logs": False},
     )
     app.add_middleware(SecurityHeadersMiddleware)
     raw_origins = s.cors_origins.strip()
