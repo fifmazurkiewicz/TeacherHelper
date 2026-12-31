@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Navigate, Outlet, useLocation } from "react-router-dom";
 import { ACCOUNT_PENDING_EVENT, api, type AuthMe } from "@/lib/api";
 import { AssistantActivityProvider } from "@/context/AssistantActivityContext";
-import { hasSession } from "@/lib/auth";
+import { bindChatSession, type ChatSession } from "@/lib/chatSession";
+import { hasSession, hasVerifiedSession } from "@/lib/auth";
 import { useChatShell } from "@/hooks/useChatShell";
 import PendingApprovalPage from "@/pages/PendingApprovalPage";
 import { AssistantBackgroundChatBanner } from "./AssistantBackgroundChatBanner";
@@ -20,17 +21,29 @@ export function ProtectedLayout() {
   const [approvalError, setApprovalError] = useState<string | null>(null);
   const [checking, setChecking] = useState(false);
 
+  const [session, setSession] = useState<ChatSession | null>(null);
+  const latest = useRef<AbortController | null>(null);
+
   const refreshMe = useCallback(async (manual = false) => {
+    if (!hasVerifiedSession()) return;
+    if (!manual && latest.current && !latest.current.signal.aborted) return;
+    latest.current?.abort();
+    const request = new AbortController();
+    latest.current = request;
     if (manual) setChecking(true);
     try {
-      const me = await api<AuthMe>("/v1/auth/me");
+      const me = await api<AuthMe>("/v1/auth/me", { signal: request.signal });
+      if (request.signal.aborted || !hasVerifiedSession()) return;
+      setSession(bindChatSession(me.id));
       setApproval(me.is_approved ? "approved" : "pending");
       setApprovalError(null);
     } catch {
+      if (request.signal.aborted || !hasVerifiedSession()) return;
       setApproval((prev) => (prev === "approved" ? "approved" : "pending"));
       setApprovalError("Nie udało się sprawdzić statusu konta. Spróbuj ponownie.");
     } finally {
-      if (manual) setChecking(false);
+      if (latest.current === request) latest.current = null;
+      if (!request.signal.aborted) setChecking(false);
     }
   }, []);
 
@@ -61,6 +74,7 @@ export function ProtectedLayout() {
     const onPending = () => setApproval("pending");
     window.addEventListener(ACCOUNT_PENDING_EVENT, onPending);
     return () => {
+      latest.current?.abort();
       window.clearInterval(poll);
       window.removeEventListener(ACCOUNT_PENDING_EVENT, onPending);
     };
@@ -78,17 +92,17 @@ export function ProtectedLayout() {
     return <Navigate to="/login" replace />;
   }
 
-  if (approval === "pending") {
+  if (approval === "pending" || !session) {
     return <PendingApprovalPage checking={checking} error={approvalError} onCheckStatus={() => void refreshMe(true)} />;
   }
 
   return (
-    <AssistantActivityProvider>
+    <AssistantActivityProvider key={session.ownerId}>
       {chatLayout ? (
         <div className="chat-app-shell flex min-h-0 flex-col overflow-hidden bg-paper-50 dark:bg-ink-950">
           <Nav />
           <div className="flex min-h-0 flex-1 flex-col">
-            <Outlet />
+            <Outlet context={session} />
           </div>
         </div>
       ) : (
@@ -100,7 +114,7 @@ export function ProtectedLayout() {
               adminLayout ? "max-w-7xl" : "max-w-5xl"
             }`}
           >
-            <Outlet />
+            <Outlet context={session} />
           </main>
         </>
       )}

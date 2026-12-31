@@ -3,6 +3,7 @@ import {
   useCallback,
   useContext,
   useMemo,
+  useEffect,
   useRef,
   useState,
   type ReactNode,
@@ -44,6 +45,8 @@ const AssistantActivityContext = createContext<AssistantActivityValue | null>(nu
 export function AssistantActivityProvider({ children }: { children: ReactNode }) {
   const [pending, setPending] = useState<AssistantChatPending | null>(null);
   const chatAbortRef = useRef<AbortController | null>(null);
+
+  useEffect(() => () => chatAbortRef.current?.abort(), []);
 
   const beginAssistantRequest = useCallback((p: AssistantChatPending) => {
     chatAbortRef.current?.abort();

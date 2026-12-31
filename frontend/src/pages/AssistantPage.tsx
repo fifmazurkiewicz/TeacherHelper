@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Link } from "react-router-dom";
+import { createThreadReader } from "@/lib/threadReader";
+import type { ChatSession, ChatAttachment, PersistedActiveJob } from "@/lib/chatSession";
+import { Link, useOutletContext } from "react-router-dom";
 import {
   api,
   acknowledgeAiDisclosure,
@@ -28,8 +30,6 @@ import {
   type AssistantChatResponse,
 } from "@/context/AssistantActivityContext";
 import { ChatAttachmentPreviews, hasPreviewableAttachments } from "@/components/ChatAttachmentPreviews";
-
-type ChatAttachment = { id: string; name: string; mime_type: string };
 
 function DownloadGlyph({ className }: { className?: string }) {
   return (
@@ -119,9 +119,6 @@ type ChatMessage = {
   attachments?: ChatAttachment[];
 };
 
-/** Zapobiega utracie treści z pola „Napisz wiadomość…” przy nawigacji (np. Asystent → Materiały). */
-const ASSISTANT_UI_STORAGE_KEY = "teacher-helper:assistant-ui";
-
 /** Po kliknięciu „Potwierdź utworzenie projektu” — bez tego orchestrator nie dostaje drugiej tury i nie generuje plików. */
 const MSG_AFTER_PROJECT_CREATE_CONFIRM =
   "Potwierdzam utworzenie folderu. Katalog jest już powiązany z tą rozmową — kontynuuj i wygeneruj oraz zapisz w bibliotece wszystkie uzgodnione materiały (bez ponownego pytania o folder).";
@@ -166,67 +163,6 @@ const CHAT_UPLOAD_MAX_BYTES = 50 * 1024 * 1024;
 
 const CHAT_FILE_INPUT_ACCEPT =
   ".pdf,.docx,.txt,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain";
-
-type PersistedActiveJob = {
-  jobId: string;
-  label: string;
-  userPreview: string;
-  conversationId: string;
-};
-
-type PersistedAssistantUi = {
-  draft: string;
-  conversationId: string | null;
-  attached: ChatAttachment[];
-  activeJob?: PersistedActiveJob | null;
-};
-
-function readPersistedAssistantUi(): PersistedAssistantUi | null {
-  if (typeof sessionStorage === "undefined") return null;
-  try {
-    const raw = sessionStorage.getItem(ASSISTANT_UI_STORAGE_KEY);
-    if (!raw) return null;
-    const p = JSON.parse(raw) as Partial<PersistedAssistantUi> & { attached?: unknown };
-    return {
-      draft: typeof p.draft === "string" ? p.draft : "",
-      conversationId: typeof p.conversationId === "string" ? p.conversationId : null,
-      attached: normalizePersistedAttachments(p.attached),
-      activeJob:
-        p.activeJob &&
-        typeof p.activeJob === "object" &&
-        typeof p.activeJob.jobId === "string" &&
-        typeof p.activeJob.conversationId === "string"
-          ? (p.activeJob as PersistedActiveJob)
-          : null,
-    };
-  } catch {
-    return null;
-  }
-}
-
-function patchPersistedAssistantUi(patch: Partial<PersistedAssistantUi>): void {
-  if (typeof sessionStorage === "undefined") return;
-  try {
-    const prev = readPersistedAssistantUi();
-    const next: PersistedAssistantUi = {
-      draft: patch.draft ?? prev?.draft ?? "",
-      conversationId: patch.conversationId !== undefined ? patch.conversationId : (prev?.conversationId ?? null),
-      attached: patch.attached ?? prev?.attached ?? [],
-      activeJob: patch.activeJob !== undefined ? patch.activeJob : (prev?.activeJob ?? null),
-    };
-    sessionStorage.setItem(ASSISTANT_UI_STORAGE_KEY, JSON.stringify(next));
-  } catch {
-    /* quota / private mode */
-  }
-}
-
-function setPersistedActiveJob(job: PersistedActiveJob): void {
-  patchPersistedAssistantUi({ activeJob: job });
-}
-
-function clearPersistedActiveJob(): void {
-  patchPersistedAssistantUi({ activeJob: null });
-}
 
 function validateChatUploadFile(file: File): string | null {
   const n = file.name.toLowerCase();
@@ -368,26 +304,6 @@ function IconChevronRight({ className }: { className?: string }) {
   );
 }
 
-function normalizePersistedAttachments(raw: unknown): ChatAttachment[] {
-  if (!Array.isArray(raw)) return [];
-  const out: ChatAttachment[] = [];
-  for (const x of raw) {
-    if (typeof x === "string" && x) {
-      out.push({ id: x, name: "Załącznik", mime_type: "" });
-      continue;
-    }
-    if (x && typeof x === "object" && "id" in x && typeof (x as ChatAttachment).id === "string") {
-      const o = x as ChatAttachment;
-      out.push({
-        id: o.id,
-        name: typeof o.name === "string" ? o.name : "Plik",
-        mime_type: typeof o.mime_type === "string" ? o.mime_type : "",
-      });
-    }
-  }
-  return out;
-}
-
 export default function AssistantPage() {
   const mountedRef = useRef(true);
   const {
@@ -397,7 +313,9 @@ export default function AssistantPage() {
     abortAssistantRequest,
     getAssistantAbortSignal,
   } = useAssistantActivity();
-  const allowPersistUi = useRef(false);
+  const session = useOutletContext<ChatSession>();
+  const [saved] = useState(session.read);
+  const initialId = saved?.conversationId || saved?.activeJob?.conversationId || null;
   const fileInputRef = useRef<HTMLInputElement>(null);
   const composerTextareaRef = useRef<HTMLTextAreaElement>(null);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
@@ -405,18 +323,19 @@ export default function AssistantPage() {
   const recordChunksRef = useRef<BlobPart[]>([]);
   const recordedMimeRef = useRef<string>("");
   const [conversations, setConversations] = useState<ApiConversation[]>([]);
-  const [conversationId, setConversationId] = useState<string | null>(null);
-  const [chatAttachments, setChatAttachments] = useState<ChatAttachment[]>([]);
+  const [conversationId, setConversationId] = useState<string | null>(initialId);
+  const [chatAttachments, setChatAttachments] = useState<ChatAttachment[]>(saved?.attached ?? []);
   const [uploadBusy, setUploadBusy] = useState(false);
   const [voiceRecording, setVoiceRecording] = useState(false);
   const [voiceBusy, setVoiceBusy] = useState(false);
-  const [message, setMessage] = useState("");
+  const [message, setMessage] = useState(saved?.draft ?? "");
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const messagesRef = useRef<ChatMessage[]>([]);
   const [loading, setLoading] = useState(false);
   const [busyLabel, setBusyLabel] = useState<string | null>(null);
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
-  const [loadingThread, setLoadingThread] = useState(false);
+  const [changingThreads, setChangingThreads] = useState(false);
+  const [loadingThread, setLoadingThread] = useState(Boolean(initialId));
   const [error, setError] = useState<string | null>(null);
   const [conversationsError, setConversationsError] = useState<string | null>(null);
   const [renamingId, setRenamingId] = useState<string | null>(null);
@@ -501,73 +420,38 @@ export default function AssistantPage() {
     loadConversations().catch(() => setConversationsError("Nie udało się wczytać rozmów"));
   }, [loadConversations]);
 
-  useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      try {
-        const raw = sessionStorage.getItem(ASSISTANT_UI_STORAGE_KEY);
-        if (!raw) return;
-        const p = JSON.parse(raw) as Partial<PersistedAssistantUi> & { attached?: unknown };
-        if (typeof p.draft === "string") setMessage(p.draft);
-        if (p.attached !== undefined) setChatAttachments(normalizePersistedAttachments(p.attached));
-        const convId =
-          (typeof p.conversationId === "string" && p.conversationId) ||
-          (p.activeJob && typeof p.activeJob.conversationId === "string" ? p.activeJob.conversationId : null);
-        if (convId) {
-          setError(null);
-          setLoadingThread(true);
-          setConversationId(convId);
-          try {
-            const rows = await listConversationMessages(convId);
-            if (!cancelled) setMessages(mapStoredMessages(rows));
-          } catch {
-            if (!cancelled) {
-              setError("Nie udało się wczytać wiadomości");
-              setMessages([]);
-            }
-          } finally {
-            if (!cancelled) setLoadingThread(false);
-          }
-        }
-      } catch {
-        /* ignore invalid JSON */
-      } finally {
-        allowPersistUi.current = true;
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
-  useEffect(() => {
-    if (!allowPersistUi.current) return;
-    patchPersistedAssistantUi({
-      draft: message,
-      conversationId,
-      attached: chatAttachments,
-    });
-  }, [message, conversationId, chatAttachments]);
-
-  async function openConversation(id: string) {
-    setError(null);
-    setChatAttachments([]);
-    setLoadingThread(true);
-    setConversationId(id);
-    try {
-      const rows = await listConversationMessages(id);
-      setMessages(mapStoredMessages(rows));
-    } catch {
+  const [reader] = useState(() => createThreadReader(
+    listConversationMessages,
+    (rows) => setMessages(mapStoredMessages(rows)),
+    () => {
       setError("Nie udało się wczytać wiadomości");
       setMessages([]);
-    } finally {
-      setLoadingThread(false);
-    }
+    },
+    setLoadingThread,
+  ));
+
+  useEffect(() => {
+    if (initialId) void reader.open(initialId);
+    return reader.cancel;
+  }, [reader, initialId]);
+
+  useEffect(() => {
+    session.patch({ draft: message, conversationId, attached: chatAttachments });
+  }, [session, message, conversationId, chatAttachments]);
+
+  function openConversation(id: string) {
+    setError(null);
+    setChatAttachments([]);
+    setPendingProjectCreate(null);
+    setPendingProjectDelete(null);
+    setConversationId(id);
+    return reader.open(id);
   }
 
   async function startNewChat() {
     setError(null);
     setRenamingId(null);
+    setChangingThreads(true);
     setLoadingThread(true);
     try {
       const c = await createConversation({});
@@ -582,6 +466,7 @@ export default function AssistantPage() {
       setMessages([]);
       setChatAttachments([]);
     } finally {
+      setChangingThreads(false);
       setLoadingThread(false);
     }
   }
@@ -605,6 +490,7 @@ export default function AssistantPage() {
   async function removeConversation(id: string, e: React.MouseEvent) {
     e.stopPropagation();
     if (!window.confirm("Usunąć tę rozmowę?")) return;
+    setChangingThreads(true);
     try {
       await deleteConversation(id);
       if (conversationId === id) {
@@ -616,6 +502,8 @@ export default function AssistantPage() {
       await loadConversations();
     } catch {
       setError("Nie udało się usunąć rozmowy");
+    } finally {
+      setChangingThreads(false);
     }
   }
 
@@ -638,7 +526,7 @@ export default function AssistantPage() {
   }
 
   async function applyChatJobResult(res: AssistantChatResponse, signal: AbortSignal) {
-    patchPersistedAssistantUi({ conversationId: res.conversation_id, activeJob: null });
+    session.patch({ conversationId: res.conversation_id, activeJob: null });
     if (!mountedRef.current) return;
     setConversationId(res.conversation_id);
     try {
@@ -682,7 +570,7 @@ export default function AssistantPage() {
         setError(e instanceof Error ? e.message : "Błąd czatu");
       }
     } finally {
-      clearPersistedActiveJob();
+      session.patch({ activeJob: null });
       endAssistantRequest();
       if (mountedRef.current) {
         setLoading(false);
@@ -692,13 +580,14 @@ export default function AssistantPage() {
   }
 
   useEffect(() => {
-    if (!allowPersistUi.current || loadingThread || !conversationId) return;
+    if (loadingThread || !conversationId) return;
     if (loading || chatPending) return;
 
-    let cancelled = false;
+    const controller = new AbortController();
+    const { signal } = controller;
     (async () => {
       let job: PersistedActiveJob | null = null;
-      const persisted = readPersistedAssistantUi();
+      const persisted = session.read();
       if (persisted?.activeJob?.conversationId === conversationId) {
         job = persisted.activeJob;
       } else {
@@ -706,8 +595,8 @@ export default function AssistantPage() {
         const last = currentMessages[currentMessages.length - 1];
         if (last?.role !== "user") return;
         try {
-          const remote = await getConversationActiveJob(conversationId);
-          if (cancelled || !remote) return;
+          const remote = await getConversationActiveJob(conversationId, { signal });
+          if (signal.aborted || !remote) return;
           const preview = remote.message_preview?.trim() || "Asystent przetwarza prośbę…";
           job = {
             jobId: remote.job_id,
@@ -715,19 +604,19 @@ export default function AssistantPage() {
             userPreview: preview,
             label: assistantBusyLabel(preview),
           };
-          setPersistedActiveJob(job);
+          session.patch({ activeJob: job });
         } catch {
           return;
         }
       }
-      if (!job || cancelled) return;
+      if (!job || signal.aborted) return;
       if (resumeAttemptedRef.current === job.jobId) return;
       resumeAttemptedRef.current = job.jobId;
       await resumeChatJob(job);
     })();
 
     return () => {
-      cancelled = true;
+      controller.abort();
     };
     // resumeChatJob — stabilna logika w ramach montażu; nie dodajemy do deps (unikamy pętli)
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -792,17 +681,19 @@ export default function AssistantPage() {
           throw postErr;
         }
       }
-      setPersistedActiveJob({
-        jobId: accepted.job_id,
-        label: busy,
-        userPreview: args.userBubbleText,
-        conversationId: accepted.conversation_id,
+      session.patch({
+        activeJob: {
+          jobId: accepted.job_id,
+          label: busy,
+          userPreview: args.userBubbleText,
+          conversationId: accepted.conversation_id,
+        },
       });
       const resultPayload = await pollJobUntilDone(accepted.job_id, signal);
       const res = resultPayload as unknown as AssistantChatResponse;
       await applyChatJobResult(res, signal);
     } catch (e) {
-      clearPersistedActiveJob();
+      session.patch({ activeJob: null });
       const aborted =
         (e instanceof DOMException && e.name === "AbortError") ||
         (e instanceof Error && e.name === "AbortError");
@@ -1052,7 +943,7 @@ export default function AssistantPage() {
             <button
               type="button"
               onClick={() => void startNewChat()}
-              disabled={loadingThread || loading || chatPending != null}
+              disabled={changingThreads || loadingThread || loading || chatPending != null}
               className="w-full rounded-lg border border-ink-800/20 bg-paper-50 py-1.5 text-sm font-medium text-ink-900 hover:bg-paper-100 disabled:opacity-50 sm:py-2 dark:border-paper-100/20 dark:bg-ink-950 dark:text-paper-100 dark:hover:bg-ink-800"
             >
               Nowy czat
@@ -1108,7 +999,7 @@ export default function AssistantPage() {
                     <button
                       type="button"
                       onClick={() => void openConversation(c.id)}
-                      disabled={loading || chatPending != null}
+                      disabled={changingThreads || uploadBusy || voiceBusy || voiceRecording || projectConfirmBusy || loading || chatPending != null}
                       className="min-w-0 flex-1 truncate px-2 py-2 text-left text-sm text-ink-800 disabled:opacity-45 dark:text-paper-200"
                       title={c.title}
                     >
@@ -1129,6 +1020,7 @@ export default function AssistantPage() {
                     <button
                       type="button"
                       title="Usuń"
+                      disabled={changingThreads || loadingThread || loading || chatPending != null}
                       onClick={(e) => void removeConversation(c.id, e)}
                       className="shrink-0 rounded p-1 text-ink-400 opacity-100 hover:bg-red-500/10 hover:text-red-600 sm:opacity-0 sm:group-hover:opacity-100 dark:text-paper-500 dark:hover:text-red-400"
                     >

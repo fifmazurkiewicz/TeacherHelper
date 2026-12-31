@@ -8,6 +8,7 @@
     "build": "tsc -b && vite build",
     "preview": "vite preview",
     "lint": "tsc -b --noEmit",
+    "test:chat": "node --experimental-strip-types --test tests/chat.check.mjs",
     "test:sentry": "node --experimental-strip-types --test tests/sentry.check.mjs"
   },
   "dependencies": {
