@@ -10,3 +10,5 @@ Każde wywołanie modelu (także podsumowanie, ponowienie i analiza intencji), o
 4. Po awarii procesu lub zapisu rozliczenia sprawdź llm_budget_reservations (id, user_id, created_at, amount) i porównaj z rachunkiem dostawcy przed ręczną korektą. Nie ponawiaj generacji. Nierozliczona rezerwacja chroni środki do końca miesiąca UTC. Sprzątanie stosuje retencję użycia z minimum 32 dni. Usunięcie konta usuwa rezerwacje.
 
 Migracja 019 dodaje tabelę. Starsze procesy ignorują rezerwacje, więc pełna ochrona działa po ich zatrzymaniu. Przy wycofaniu aplikacji zachowaj schemat i dane.
+
+[Przepływ rozliczenia](reservations.html) · [Źródło Archify](candidate.json)
