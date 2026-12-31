@@ -21,28 +21,20 @@ jobs:
         with:
           python-version: "3.11"
 
-      - name: Install Poetry
-        uses: snok/install-poetry@v1
+      - uses: astral-sh/setup-uv@v6
         with:
-          virtualenvs-create: true
-          virtualenvs-in-project: true
-
-      - name: Load cached venv
-        id: cached-poetry-dependencies
-        uses: actions/cache@v4
-        with:
-          path: backend/.venv
-          key: venv-${{ runner.os }}-3.11-${{ hashFiles('backend/poetry.lock') }}
+          version: "0.12.17"
+          enable-cache: true
+          cache-dependency-glob: "backend/uv.lock"
 
       - name: Install dependencies
-        if: steps.cached-poetry-dependencies.outputs.cache-hit != 'true'
-        run: poetry install --no-interaction --no-ansi
+        run: uv sync --locked
 
       - name: Ruff
-        run: poetry run ruff check .
+        run: uv run ruff check .
 
       - name: Pytest
-        run: poetry run pytest
+        run: uv run pytest
 
   frontend:
     name: Frontend (lint + build)

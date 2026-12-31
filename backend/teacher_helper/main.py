@@ -2,8 +2,8 @@
 
 Uruchamianie z katalogu ``backend``:
 
-- ``python run_dev.py`` — najprościej (także pod debuggerem).
-- ``poetry run uvicorn teacher_helper.main:app --host 127.0.0.1 --port 8080`` — z hot-reload.
+- ``uv run run_dev.py`` — najprościej (także pod debuggerem).
+- ``uv run uvicorn teacher_helper.main:app --host 127.0.0.1 --port 8080 --reload`` — z hot-reload.
 """
 
 import logging

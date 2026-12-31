@@ -32,9 +32,9 @@ unless a touched area needs a real new boundary.
 ### Backend
 
 ```bash
-cd backend && poetry run ruff check .
-cd backend && poetry run pytest
-cd backend && poetry run uvicorn teacher_helper.main:app --host 127.0.0.1 --port 8080
+cd backend && uv run ruff check .
+cd backend && uv run pytest
+cd backend && uv run uvicorn teacher_helper.main:app --host 127.0.0.1 --port 8080
 ```
 
 ### Frontend
