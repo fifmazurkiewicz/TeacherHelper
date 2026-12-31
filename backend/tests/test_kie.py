@@ -11,7 +11,7 @@ import pytest
 from alembic.migration import MigrationContext
 from alembic.operations import Operations
 from fastapi import FastAPI, HTTPException
-from sqlalchemy import func, select, update
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from teacher_helper.adapters.http import routes_kie as webhook
@@ -248,6 +248,34 @@ async def test_atomic_separation(db, provider, interrupt):
         rows = (await session.scalars(select(FileAssetORM).where(FileAssetORM.parent_file_id == source.id))).all()
         assert len(rows) == 2 and all(r.user_id == owner.id for r in rows)
         assert (await session.get(KieTaskORM, "split")).completed
+
+
+async def test_separation_waits_without_a_connection_and_rechecks_the_file(db, provider, monkeypatch):
+    engine = db.kw["bind"]
+    held = []
+    async with db() as session:
+        owner = UserORM(email="owner@example.test")
+        session.add(owner)
+        await session.flush()
+        source = FileAssetORM(user_id=owner.id, storage_key="original", name="source.mp3", mime_type="audio/mpeg")
+        session.add(source)
+        await session.commit()
+        source_id = source.id
+
+    class Deleting:
+        async def submit_vocal_separation(self, **kwargs):
+            held.append(engine.pool.checkedout())
+            async with db.begin() as other:
+                await other.execute(delete(FileAssetORM).where(FileAssetORM.id == source_id))
+            return MusicSubmitResult(True, 200, {}, None, "gone")
+
+    monkeypatch.setattr(music, "build_music_generator", Deleting)
+    async with db() as session:
+        with pytest.raises(HTTPException) as exc:
+            await music.separate_vocals(session, owner, source_id)
+    assert exc.value.status_code == 404 and held == [0]
+    async with db() as session:
+        assert await session.get(KieTaskORM, "gone") is None
 
 
 async def test_mismatched_record_never_downloads(provider):

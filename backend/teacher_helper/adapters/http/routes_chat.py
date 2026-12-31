@@ -6,6 +6,7 @@ from uuid import uuid4
 
 from fastapi import APIRouter, HTTPException, status
 from fastapi.responses import JSONResponse
+from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError
 
 from teacher_helper.adapters.http.deps import ApprovedUser, DbSession
@@ -119,6 +120,8 @@ async def chat(session: DbSession, user: ApprovedUser, body: ChatRequest) -> JSO
             conversation_id=conv.id,
             role="user",
             content=body.message,
+            # Czas wstawienia, nie początku transakcji: kursor wiadomości musi rosnąć.
+            created_at=func.clock_timestamp(),
         )
     )
 
@@ -126,7 +129,8 @@ async def chat(session: DbSession, user: ApprovedUser, body: ChatRequest) -> JSO
         session,
         user_id=user.id,
         kind="chat",
-        payload=body.model_dump(mode="json"),
+        # Historia jest w tabeli messages; kopia w każdym zadaniu rosłaby kwadratowo.
+        payload=body.model_dump(mode="json", exclude={"history"}),
         conversation_id=conv.id,
     )
     try:

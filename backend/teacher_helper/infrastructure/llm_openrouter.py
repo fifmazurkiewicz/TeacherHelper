@@ -6,6 +6,7 @@ from typing import Any
 
 import httpx
 
+from teacher_helper.infrastructure.http_client import shared_client
 from teacher_helper.use_cases.ports import LlmCompletion, ToolCall, ToolDefinition
 from teacher_helper.use_cases.provider_errors import FailureCode, ProviderError
 
@@ -95,8 +96,7 @@ class OpenRouterLlmClient:
 
         url = f"{self._base}/chat/completions"
         try:
-            async with httpx.AsyncClient(timeout=120.0) as client:
-                response = await client.post(url, json=payload, headers=self._headers())
+            response = await shared_client().post(url, json=payload, headers=self._headers(), timeout=120.0)
         except httpx.TimeoutException:
             failure = ProviderError(FailureCode.TIMEOUT)
         except Exception:

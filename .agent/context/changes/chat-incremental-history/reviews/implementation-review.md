@@ -1,0 +1,2 @@
+# C5/C8 review · approve with limits
+Second pass by the author, not independent. Fixed: a late "older messages" response after switching A→B→A could leave a gap; it is now dropped unless it still adjoins the view (no dedicated test). Accepted limits, listed in the PR: module calls keep their transaction; import indexing embeds inside the write transaction (RAG scope); threshold characters no longer include file annotations. No load or live tests.

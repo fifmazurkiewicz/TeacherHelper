@@ -6,6 +6,7 @@ from datetime import datetime, timezone
 from typing import Any
 from uuid import UUID
 
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from teacher_helper.config import Settings, get_settings
@@ -26,6 +27,29 @@ SUMMARY_SYSTEM = (
 )
 
 
+def _history_filter(conversation_id: UUID) -> tuple:
+    return (MessageORM.conversation_id == conversation_id, MessageORM.role.in_(("user", "assistant")))
+
+
+async def history_size(session: AsyncSession, conversation_id: UUID) -> tuple[int, int]:
+    """Liczba i łączna długość wiadomości — bez pobierania treści."""
+    stmt = select(func.count(), func.coalesce(func.sum(func.length(MessageORM.content)), 0)).where(
+        *_history_filter(conversation_id)
+    )
+    count, chars = (await session.execute(stmt)).one()
+    return int(count), int(chars)
+
+
+async def _load_from(session: AsyncSession, conversation_id: UUID, offset: int) -> list[MessageORM]:
+    stmt = (
+        select(MessageORM)
+        .where(*_history_filter(conversation_id))
+        .order_by(MessageORM.created_at.asc(), MessageORM.id.asc())
+        .offset(offset)
+    )
+    return list((await session.scalars(stmt)).all())
+
+
 def messages_to_history_pairs(
     messages: list[MessageORM],
     message_pair_for_llm: Callable[[MessageORM], tuple[str, str]],
@@ -36,10 +60,6 @@ def messages_to_history_pairs(
             continue
         out.append(message_pair_for_llm(m))
     return out
-
-
-def _estimate_chars(pairs: list[tuple[str, str]]) -> int:
-    return sum(len(content or "") for _, content in pairs)
 
 
 def _merge_conv_extra(conv: ConversationORM, context_blob: dict[str, Any]) -> None:
@@ -56,10 +76,9 @@ def _get_context_blob(conv: ConversationORM) -> dict[str, Any]:
     return dict(ctx) if isinstance(ctx, dict) else {}
 
 
-def _format_chunk_for_summary(pairs: list[tuple[str, str]], start_idx: int, end_idx: int) -> str:
+def _format_chunk_for_summary(pairs: list[tuple[str, str]]) -> str:
     lines: list[str] = []
-    for i in range(start_idx, end_idx):
-        role, content = pairs[i]
+    for role, content in pairs:
         label = "Użytkownik" if role == "user" else "Asystent"
         text = (content or "").strip()
         if len(text) > 12000:
@@ -118,7 +137,6 @@ async def build_history_with_rolling_summary(
     *,
     user_id: UUID,
     conv: ConversationORM,
-    prior_msgs: list[MessageORM],
     message_pair_for_llm: Callable[[MessageORM], tuple[str, str]],
     summary_llm: LlmClientPort,
     settings: Settings | None = None,
@@ -126,36 +144,46 @@ async def build_history_with_rolling_summary(
     trace_context: LangfuseTraceContext | None = None,
 ) -> list[tuple[str, str]]:
     s = settings or get_settings()
-    pairs = messages_to_history_pairs(prior_msgs, message_pair_for_llm)
+    total, total_chars = await history_size(session, conv.id)
 
-    if not s.chat_summary_enabled or not pairs:
+    async def load(offset: int) -> list[tuple[str, str]]:
+        return messages_to_history_pairs(await _load_from(session, conv.id, offset), message_pair_for_llm)
+
+    async def uncompressed() -> list[tuple[str, str]]:
+        cap = s.chat_orchestrator_max_messages
+        pairs = await load(max(0, total - cap) if cap > 0 else 0)
         return cap_orchestrator_history(pairs, settings=s, summary_prefix_messages=0)
 
-    default_tail = min(len(pairs), max(2, s.chat_summary_recent_turns * 2))
+    if not s.chat_summary_enabled or not total:
+        return await uncompressed()
+
+    default_tail = min(total, max(2, s.chat_summary_recent_turns * 2))
     tail_msg_count = default_tail
-    total_chars = _estimate_chars(pairs)
-    long_thread = len(pairs) > default_tail
+    long_thread = total > default_tail
     over_chars = total_chars > s.chat_context_max_chars
     if not long_thread and not over_chars:
-        return cap_orchestrator_history(pairs, settings=s, summary_prefix_messages=0)
+        return await uncompressed()
 
-    if over_chars and len(pairs) >= 2:
-        tail_msg_count = max(1, min(tail_msg_count // 2, len(pairs) - 1))
+    if over_chars and total >= 2:
+        tail_msg_count = max(1, min(tail_msg_count // 2, total - 1))
 
-    head_count = len(pairs) - tail_msg_count
+    head_count = total - tail_msg_count
     if head_count <= 0:
-        return cap_orchestrator_history(pairs, settings=s, summary_prefix_messages=0)
+        return await uncompressed()
 
-    tail_pairs = pairs[-tail_msg_count:]
     ctx = _get_context_blob(conv)
     prev_summary = (ctx.get("summary") or "").strip()
     prev_covers = int(ctx.get("covers_count") or 0)
 
-    if prev_covers > head_count:
+    if prev_covers > head_count or not prev_summary:
         prev_covers = 0
         prev_summary = ""
 
     needs_llm = head_count > prev_covers or not prev_summary
+    # Objęte podsumowaniem wiadomości nie wracają z bazy; bez niego zaczynamy od początku.
+    offset = min(prev_covers, head_count) if prev_summary else 0
+    loaded = await load(offset)
+    tail_pairs = loaded[-tail_msg_count:]
     summary_text = prev_summary
 
     if needs_llm:
@@ -169,8 +197,9 @@ async def build_history_with_rolling_summary(
             }
             _merge_conv_extra(conv, blob)
         else:
-            chunk = _format_chunk_for_summary(pairs, prev_covers, head_count)
+            chunk = _format_chunk_for_summary(loaded[prev_covers - offset : head_count - offset])
             user_prompt = _summary_user_prompt(prev_summary, chunk, prev_covers, head_count)
+            await session.commit()  # nie trzymaj połączenia z bazą podczas oczekiwania na model
             comp = await billed_completion(
                 session, summary_llm, user_id=user_id, call_kind="conversation_summary",
                 system_text=SUMMARY_SYSTEM, user_text=user_prompt, trace_context=trace_context,

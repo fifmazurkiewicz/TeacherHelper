@@ -28,6 +28,7 @@ from teacher_helper.adapters.http.routes_voice import router as voice_router
 from teacher_helper.config import get_settings
 from teacher_helper.infrastructure.db.file_cleanup import cleanup_objects
 from teacher_helper.infrastructure.db.session import async_session_factory
+from teacher_helper.infrastructure.http_client import close_shared_client
 from teacher_helper.infrastructure.jobs import reap_stale_running_jobs
 from teacher_helper.infrastructure.retention import enforce_operational_retention
 from teacher_helper.infrastructure.storage.factory import get_storage
@@ -110,6 +111,7 @@ async def _lifespan(_app: FastAPI):
         cleanup_task.cancel()
         await asyncio.gather(reaper_task, cleanup_task, return_exceptions=True)
         await retention_task
+        await close_shared_client()
 
 
 def create_app() -> FastAPI:
