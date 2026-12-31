@@ -23,9 +23,9 @@ async def send_alert_webhook(payload: dict[str, Any]) -> bool:
         async with httpx.AsyncClient(timeout=15.0) as client:
             r = await client.post(url, json=body)
             if r.is_error:
-                logger.warning("Webhook alert HTTP %s: %s", r.status_code, r.text[:500])
+                logger.warning("Webhook alert HTTP %s", r.status_code)
                 return False
             return True
     except Exception:
-        logger.exception("Webhook alert nie powiódł się")
+        logger.warning("Webhook alert nie powiódł się")
         return False

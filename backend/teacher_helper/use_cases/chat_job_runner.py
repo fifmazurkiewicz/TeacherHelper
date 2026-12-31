@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import logging
-import traceback
 from datetime import datetime, timezone
 from uuid import UUID, uuid4
 
@@ -18,6 +17,7 @@ from teacher_helper.infrastructure.jobs import claim_job_running, get_job, mark_
 from teacher_helper.infrastructure.system_incidents import record_system_incident
 from teacher_helper.use_cases.conversation_context import build_history_with_rolling_summary, cap_orchestrator_history
 from teacher_helper.use_cases.error_reporting import report_error
+from teacher_helper.use_cases.provider_errors import CHAT_FAILURE_MESSAGE, FailureCode, ProviderError
 
 logger = logging.getLogger(__name__)
 
@@ -137,16 +137,23 @@ async def run_chat_job(job_id: UUID, user_id: UUID, body: ChatRequest) -> None:
             await mark_job_done(session, job_id, payload)
             await session.commit()
         except Exception as exc:
-            report_error(exc)
-            logger.error("Chat job %s failed: %s\n%s", job_id, exc, traceback.format_exc())
+            failure = exc if isinstance(exc, ProviderError) else ProviderError(FailureCode.UNKNOWN)
+            diagnostics = {
+                "code": failure.code.value,
+                "status": failure.status,
+                "correlation_id": failure.correlation_id,
+                "job_id": str(job_id),
+            }
+            report_error(failure)
+            logger.error("Chat job failed: %s", diagnostics)
             async with async_session_factory() as err_sess:
-                await mark_job_error(err_sess, job_id, str(exc))
+                await mark_job_error(err_sess, job_id, CHAT_FAILURE_MESSAGE)
                 await record_system_incident(
                     err_sess,
                     event_type="chat_job_error",
                     severity="critical",
                     title="Błąd zadania czatu w tle",
-                    detail={"error": str(exc)[:2000], "job_id": str(job_id)},
+                    detail=diagnostics,
                     user_id=user_id,
                 )
                 await err_sess.commit()
@@ -154,8 +161,8 @@ async def run_chat_job(job_id: UUID, user_id: UUID, body: ChatRequest) -> None:
                 {
                     "event": "chat_job_error",
                     "severity": "critical",
-                    "message": str(exc)[:800],
+                    "message": CHAT_FAILURE_MESSAGE,
                     "user_id": str(user_id),
-                    "job_id": str(job_id),
+                    **diagnostics,
                 }
             )
