@@ -104,11 +104,15 @@ async def separate_vocals(
     if not callable(submit):
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, detail="KIE nie jest skonfigurowane.")
     source_url = await signed_url(row.storage_key, expires_in=3600)
+    await session.commit()  # nie trzymaj połączenia z bazą podczas oczekiwania na KIE
     async with reserve(session, user.id, s.kie_music_estimated_cost_usd) as hold:
         result = await submit(audio_url=source_url, call_back_url=s.kie_music_callback_url)
         if not result.ok or not result.task_id:
             raise HTTPException(status.HTTP_502_BAD_GATEWAY, detail=result.error_detail or "KIE nie przyjął zadania.")
         try:
+            row = await session.get(FileAssetORM, file_id, populate_existing=True)
+            if not row or row.user_id != user.id:
+                raise HTTPException(status.HTTP_404_NOT_FOUND, detail="Plik nie znaleziony")
             session.add(KieTaskORM(task_id=result.task_id, user_id=user.id, source_id=row.id))
             extra = dict(row.extra or {})
             extra["kie_vocal_separation_task_id"] = result.task_id
@@ -118,6 +122,17 @@ async def separate_vocals(
         finally:
             await hold.media("kie.ai", "vocal_separation", "music_separation")
     return {"task_id": result.task_id, "status": "submitted"}
+
+
+async def _saved_output(session: DbSession, task_id: str, audio_id: str, user_id: UUID) -> FileAssetORM | None:
+    previous = await existing_output(session, task_id, audio_id)
+    if not previous:
+        return None
+    saved = await session.get(FileAssetORM, previous)
+    if not saved or saved.user_id != user_id:
+        raise HTTPException(404, detail="Plik nie znaleziony")
+    await session.commit()
+    return saved
 
 
 @router.post("/import-by-task", response_model=FileResponse)
@@ -160,6 +175,9 @@ async def import_kie_music_by_task(
             detail="Ustaw KIE_MUSIC_POLL_TIMEOUT_SECONDS > 0, aby import mógł czekać na audio.",
         )
 
+    # Blokada i kontrole powyżej tylko odrzucają obce żądania; przed zapisem są powtarzane.
+    await session.commit()
+
     deadline = time.monotonic() + timeout
     interval = max(0.35, float(s.kie_music_poll_interval_seconds))
     last_st: str | None = None
@@ -173,13 +191,9 @@ async def import_kie_music_by_task(
         if urls and st in KIE_STATUSES_WITH_POSSIBLE_AUDIO:
             audio_url = urls[0]
             audio_id = audio_identity(rec, audio_url)
-            previous = await existing_output(session, task_id, audio_id)
-            if previous:
-                saved = await session.get(FileAssetORM, previous)
-                if saved and saved.user_id == user.id:
-                    await session.commit()
-                    return saved
-                raise HTTPException(404, detail="Plik nie znaleziony")
+            if saved := await _saved_output(session, task_id, audio_id, user.id):
+                return saved
+            await session.commit()
             try:
                 mp3_bytes = await download_audio_url(audio_url)
             except Exception as exc:
@@ -201,6 +215,15 @@ async def import_kie_music_by_task(
             status.HTTP_504_GATEWAY_TIMEOUT,
             detail=f"Brak gotowego audio w czasie {int(timeout)} s (ostatni status: {last_st!r}).",
         )
+
+    if await lock_generation(session, task_id, user.id) is None:
+        raise HTTPException(404, detail="Zadanie nie znalezione")
+    if pid is not None:
+        proj = await session.get(ProjectORM, pid, populate_existing=True)
+        if not proj or proj.user_id != user.id:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, detail="Projekt nie znaleziony")
+    if saved := await _saved_output(session, task_id, audio_id, user.id):
+        return saved
 
     stem = f"kie_{task_id[:24]}".replace("/", "_")
     name = f"{stem}_{uuid4().hex[:8]}.mp3"

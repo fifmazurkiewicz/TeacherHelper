@@ -5,7 +5,7 @@ import logging
 from datetime import datetime, timezone
 from uuid import UUID, uuid4
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from teacher_helper.adapters.http.chat_services import _llm_summary, message_pair_for_orchestrator_llm
 from teacher_helper.adapters.http.chat_services import orchestrator as _orchestrator
@@ -23,7 +23,11 @@ from teacher_helper.infrastructure.jobs import (
 )
 from teacher_helper.infrastructure.system_incidents import record_system_incident
 from teacher_helper.use_cases.budget import BudgetExceeded
-from teacher_helper.use_cases.conversation_context import build_history_with_rolling_summary, cap_orchestrator_history
+from teacher_helper.use_cases.conversation_context import (
+    build_history_with_rolling_summary,
+    cap_orchestrator_history,
+    history_size,
+)
 from teacher_helper.use_cases.error_reporting import report_error
 from teacher_helper.use_cases.provider_errors import CHAT_FAILURE_MESSAGE, FailureCode, ProviderError
 
@@ -71,20 +75,14 @@ async def run_chat_job(job_id: UUID, user_id: UUID, body: ChatRequest) -> None:
             if conv is None or conv.user_id != user_id:
                 raise ValueError("Rozmowa nie znaleziona")
 
-            stmt = (
-                select(MessageORM)
-                .where(MessageORM.conversation_id == conv.id)
-                .order_by(MessageORM.created_at.asc())
-            )
-            prior_msgs = list((await session.scalars(stmt)).all())
-
             trace_context = LangfuseTraceContext(
                 conversation_id=conv.id,
                 project_id=conv.project_id,
                 job_id=job_id,
             )
 
-            if body.history and len(prior_msgs) <= 1:
+            # ``history`` wysyła tylko starszy frontend; liczy się wyłącznie przy wątku bez zapisanej historii.
+            if body.history and (await history_size(session, conv.id))[0] <= 1:
                 history = cap_orchestrator_history(
                     [(h.role, h.content) for h in body.history if h.role in ("user", "assistant")],
                 )
@@ -93,7 +91,6 @@ async def run_chat_job(job_id: UUID, user_id: UUID, body: ChatRequest) -> None:
                     session,
                     user_id=user_id,
                     conv=conv,
-                    prior_msgs=prior_msgs,
                     message_pair_for_llm=message_pair_for_orchestrator_llm,
                     summary_llm=_llm_summary,
                     dry_run=body.dry_run,
@@ -143,6 +140,7 @@ async def run_chat_job(job_id: UUID, user_id: UUID, body: ChatRequest) -> None:
                     role="assistant",
                     content=result.reply,
                     extra=extra,
+                    created_at=func.clock_timestamp(),
                 )
             )
 

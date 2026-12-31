@@ -1,4 +1,5 @@
 import { getAccessToken, signOut as authSignOut } from "@/lib/auth";
+import { CONVERSATION_PAGE, MESSAGE_PAGE } from "@/lib/history";
 
 const API_BASE = (import.meta.env.VITE_API_URL as string | undefined)?.replace(/\/+$/, "") ?? "/th-api";
 
@@ -370,8 +371,13 @@ export async function exportFile(
   return blobResult(res);
 }
 
-export async function listConversations(): Promise<ApiConversation[]> {
-  return api<ApiConversation[]>("/v1/conversations");
+export async function listConversations(before?: ApiConversation): Promise<ApiConversation[]> {
+  const query = new URLSearchParams({ limit: String(CONVERSATION_PAGE) });
+  if (before) {
+    query.set("before_updated_at", before.updated_at);
+    query.set("before_id", before.id);
+  }
+  return api<ApiConversation[]>(`/v1/conversations?${query}`);
 }
 
 export async function createConversation(body: { title?: string | null }): Promise<ApiConversation> {
@@ -391,10 +397,13 @@ export async function patchConversation(
 
 export async function listConversationMessages(
   conversationId: string,
-  opts?: { signal?: AbortSignal },
+  options: { signal?: AbortSignal; after?: string; before?: string } = {},
 ): Promise<ApiChatMessage[]> {
-  return api<ApiChatMessage[]>(`/v1/conversations/${encodeURIComponent(conversationId)}/messages`, {
-    signal: opts?.signal,
+  const query = new URLSearchParams({ limit: String(MESSAGE_PAGE) });
+  if (options.after) query.set("after", options.after);
+  if (options.before) query.set("before", options.before);
+  return api<ApiChatMessage[]>(`/v1/conversations/${encodeURIComponent(conversationId)}/messages?${query}`, {
+    signal: options.signal,
   });
 }
 

@@ -1606,6 +1606,7 @@ class ChatOrchestratorUseCase:
         logger.debug("Orchestrator.execute: user=%s project=%s msg=%r", user_id, project_id, message[:120])
         context_block = await self._build_context(session, user_id, message, attached_file_ids, project_id)
         logger.debug("Context block length: %d chars", len(context_block))
+        await session.commit()  # same odczyty; połączenie wraca do puli na czas pracy modelu
 
         hist_cap = get_settings().chat_orchestrator_max_messages
         hist_slice = history[-hist_cap:] if hist_cap > 0 else history

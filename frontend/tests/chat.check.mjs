@@ -2,6 +2,15 @@ import assert from "node:assert/strict";
 import { beforeEach, test } from "node:test";
 import { bindChatSession, endChatSession } from "../src/lib/chatSession.ts";
 import { createThreadReader } from "../src/lib/threadReader.ts";
+import {
+  appendRows,
+  collectAfter,
+  CONVERSATION_PAGE,
+  lastSavedId,
+  MESSAGE_PAGE,
+  prependRows,
+  refreshFirstPage,
+} from "../src/lib/history.ts";
 
 const key = "teacher-helper:assistant-ui";
 const state = {
@@ -111,4 +120,36 @@ test("unmount cancels restoration without publishing stale state", async () => {
   requests[0].resolve("private");
   await restore;
   assert.deepEqual(events, [true]);
+});
+
+const row = (id) => ({ id });
+const rows = (from, count) => Array.from({ length: count }, (_, i) => row(`m${from + i}`));
+
+test("an increment replaces the optimistic bubble, also when an older API returns the whole thread", () => {
+  const shown = [row("a"), row("b"), { text: "optimistic" }];
+  assert.deepEqual(appendRows(shown, [row("c"), row("d")]), [row("a"), row("b"), row("c"), row("d")]);
+  assert.deepEqual(appendRows(shown, [row("a"), row("b"), row("c")]), [row("a"), row("b"), row("c")]);
+  assert.equal(lastSavedId(shown), "b");
+  assert.deepEqual(prependRows([row("b")], [row("a"), row("b")]), [row("a"), row("b")]);
+});
+
+test("catching up follows full pages and stops when nothing new arrives", async () => {
+  const cursors = [];
+  const pages = [rows(0, MESSAGE_PAGE), rows(MESSAGE_PAGE, 1)];
+  const all = await collectAfter(async (after) => (cursors.push(after), pages.shift()), "start");
+  assert.equal(all.length, MESSAGE_PAGE + 1);
+  assert.deepEqual(cursors, ["start", `m${MESSAGE_PAGE - 1}`]);
+
+  let calls = 0; // an API that ignores the cursor
+  const same = await collectAfter(async () => (calls++, rows(0, MESSAGE_PAGE)), "start");
+  assert.equal(same.length, MESSAGE_PAGE);
+  assert.equal(calls, 2);
+});
+
+test("refreshing the first page keeps older loaded conversations and drops stale entries", () => {
+  const conv = (id, minute) => ({ id, updated_at: new Date(Date.UTC(2026, 0, 1, 0, minute)).toISOString() });
+  const page = Array.from({ length: CONVERSATION_PAGE }, (_, i) => conv(`n${i}`, 100 - i));
+  const refreshed = refreshFirstPage([conv("gone", 99), conv("n0", 1), conv("old", 2)], page);
+  assert.deepEqual(refreshed.map((c) => c.id), [...page.map((c) => c.id), "old"]);
+  assert.deepEqual(refreshFirstPage(refreshed, page.slice(0, 2)), page.slice(0, 2));
 });

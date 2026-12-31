@@ -1,0 +1,36 @@
+{
+  "schema_version": 1,
+  "diagram_type": "sequence",
+  "meta": {
+    "title": "Incremental chat turn",
+    "output": "docs/technical/chat-history/turn.html",
+    "viewBox": [1080, 630],
+    "column_fit": "spread",
+    "quality_profile": "showcase"
+  },
+  "participants": [
+    { "id": "spa", "type": "frontend", "label": "SPA", "sublabel": "assistant page" },
+    { "id": "api", "type": "backend", "label": "API", "sublabel": "FastAPI" },
+    { "id": "job", "type": "backend", "label": "Chat job", "sublabel": "in process" },
+    { "id": "db", "type": "database", "label": "Neon", "sublabel": "Postgres" },
+    { "id": "llm", "type": "external", "label": "OpenRouter", "sublabel": "shared client" }
+  ],
+  "messages": [
+    { "from": "spa", "to": "api", "y": 165, "label": "POST new turn only", "variant": "emphasis" },
+    { "from": "api", "to": "db", "y": 195, "label": "save message + job" },
+    { "from": "api", "to": "job", "y": 225, "label": "start" },
+    { "from": "job", "to": "db", "y": 260, "label": "count + uncovered rows" },
+    { "from": "job", "to": "db", "y": 290, "label": "commit" },
+    { "from": "job", "to": "llm", "y": 320, "label": "summary if stale", "variant": "dashed" },
+    { "from": "job", "to": "db", "y": 350, "label": "context reads, commit" },
+    { "from": "job", "to": "llm", "y": 380, "label": "summary + recent turns", "variant": "emphasis" },
+    { "from": "llm", "to": "job", "y": 410, "label": "reply", "variant": "return" },
+    { "from": "job", "to": "db", "y": 440, "label": "save reply, job done" },
+    { "from": "spa", "to": "api", "y": 480, "label": "poll, then after=cursor", "variant": "emphasis" },
+    { "from": "api", "to": "spa", "y": 510, "label": "new rows only", "variant": "return" }
+  ],
+  "cards": [
+    { "dot": "emerald", "title": "Transfer", "items": ["History is not sent for saved threads", "Pages: 50 messages, 30 conversations", "Old clients without limit still get everything"] },
+    { "dot": "amber", "title": "Database", "items": ["No transaction is open before the first model calls", "Module calls inside a tool loop keep theirs"] }
+  ]
+}

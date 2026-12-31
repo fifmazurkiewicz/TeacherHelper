@@ -1,5 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createThreadReader } from "@/lib/threadReader";
+import {
+  appendRows,
+  collectAfter,
+  CONVERSATION_PAGE,
+  lastSavedId,
+  MESSAGE_PAGE,
+  prependRows,
+  refreshFirstPage,
+} from "@/lib/history";
 import type { ChatSession, ChatAttachment, PersistedActiveJob } from "@/lib/chatSession";
 import { Link, useOutletContext } from "react-router-dom";
 import {
@@ -332,6 +341,9 @@ export default function AssistantPage() {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const messagesRef = useRef<ChatMessage[]>([]);
   const [loading, setLoading] = useState(false);
+  const [hasOlderMessages, setHasOlderMessages] = useState(false);
+  const [hasMoreConversations, setHasMoreConversations] = useState(false);
+  const [loadingOlder, setLoadingOlder] = useState(false);
   const [busyLabel, setBusyLabel] = useState<string | null>(null);
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
   const [changingThreads, setChangingThreads] = useState(false);
@@ -354,12 +366,53 @@ export default function AssistantPage() {
   } | null>(null);
   const sidebarWidthCommitRef = useRef(sidebarWidth);
   const resumeAttemptedRef = useRef<string | null>(null);
+  const conversationsPagedRef = useRef(false);
 
   const loadConversations = useCallback(async () => {
     const list = await listConversations();
-    setConversations(list);
+    setConversations((current) => refreshFirstPage(current, list));
+    // Po doczytaniu kolejnych stron odświeżenie pierwszej nie przywraca przycisku.
+    if (!conversationsPagedRef.current) setHasMoreConversations(list.length === CONVERSATION_PAGE);
     setConversationsError(null);
   }, []);
+
+  async function loadMoreConversations() {
+    const last = conversations[conversations.length - 1];
+    if (!last) return;
+    setLoadingOlder(true);
+    try {
+      const page = await listConversations(last);
+      conversationsPagedRef.current = true;
+      const known = new Set(conversations.map((c) => c.id));
+      const fresh = page.filter((c) => !known.has(c.id));
+      setConversations((current) => [...current, ...fresh.filter((c) => !current.some((x) => x.id === c.id))]);
+      setHasMoreConversations(page.length === CONVERSATION_PAGE && fresh.length > 0);
+    } catch {
+      setConversationsError("Nie udało się wczytać rozmów");
+    } finally {
+      setLoadingOlder(false);
+    }
+  }
+
+  async function loadOlderMessages() {
+    const id = conversationId;
+    const oldest = messages.find((m) => m.id)?.id;
+    if (!id || !oldest) return;
+    setLoadingOlder(true);
+    try {
+      const rows = await listConversationMessages(id, { before: oldest });
+      // Wątek przełączony albo wczytany od nowa: ta strona nie przylega już do widoku.
+      if (messagesRef.current.find((m) => m.id)?.id !== oldest) return;
+      const older = mapStoredMessages(rows);
+      const known = new Set(messagesRef.current.map((m) => m.id));
+      setMessages((current) => prependRows(current, older));
+      setHasOlderMessages(rows.length === MESSAGE_PAGE && older.some((m) => !known.has(m.id)));
+    } catch {
+      if (messagesRef.current.find((m) => m.id)?.id === oldest) setError("Nie udało się wczytać wiadomości");
+    } finally {
+      setLoadingOlder(false);
+    }
+  }
 
   const stopMediaTracks = useCallback(() => {
     mediaStreamRef.current?.getTracks().forEach((t) => t.stop());
@@ -422,10 +475,14 @@ export default function AssistantPage() {
 
   const [reader] = useState(() => createThreadReader(
     listConversationMessages,
-    (rows) => setMessages(mapStoredMessages(rows)),
+    (rows) => {
+      setMessages(mapStoredMessages(rows));
+      setHasOlderMessages(rows.length === MESSAGE_PAGE);
+    },
     () => {
       setError("Nie udało się wczytać wiadomości");
       setMessages([]);
+      setHasOlderMessages(false);
     },
     setLoadingThread,
   ));
@@ -445,6 +502,7 @@ export default function AssistantPage() {
     setPendingProjectCreate(null);
     setPendingProjectDelete(null);
     setConversationId(id);
+    setHasOlderMessages(false);
     return reader.open(id);
   }
 
@@ -457,6 +515,7 @@ export default function AssistantPage() {
       const c = await createConversation({});
       setConversationId(c.id);
       setMessages([]);
+      setHasOlderMessages(false);
       setChatAttachments([]);
       setConversations((current) => [c, ...current.filter((conversation) => conversation.id !== c.id)]);
       void loadConversations().catch(() => setConversationsError("Nie udało się odświeżyć rozmów"));
@@ -493,6 +552,7 @@ export default function AssistantPage() {
     setChangingThreads(true);
     try {
       await deleteConversation(id);
+      setConversations((current) => current.filter((c) => c.id !== id));
       if (conversationId === id) {
         setConversationId(null);
         setMessages([]);
@@ -530,11 +590,20 @@ export default function AssistantPage() {
     if (!mountedRef.current) return;
     setConversationId(res.conversation_id);
     try {
-      const rows = await listConversationMessages(res.conversation_id, { signal });
+      const after = lastSavedId(messagesRef.current);
+      const rows = after
+        ? await collectAfter(
+            (cursor) => listConversationMessages(res.conversation_id, { signal, after: cursor }),
+            after,
+          )
+        : await listConversationMessages(res.conversation_id, { signal });
       if (!mountedRef.current) return;
-      let mapped = mapStoredMessages(rows);
-      mapped = mergeLastAssistantAttachments(mapped, normalizeResponseAttachments(res.created_files));
-      setMessages(mapped);
+      if (!rows.length) throw new Error("Brak nowych wiadomości");
+      const attachments = normalizeResponseAttachments(res.created_files);
+      setMessages((current) =>
+        mergeLastAssistantAttachments(appendRows(current, mapStoredMessages(rows)), attachments),
+      );
+      if (!after) setHasOlderMessages(rows.length === MESSAGE_PAGE);
     } catch {
       const attachments =
         res.created_files && res.created_files.length > 0 ? res.created_files : undefined;
@@ -543,7 +612,7 @@ export default function AssistantPage() {
     if (res.pending_project_creation) setPendingProjectCreate(res.pending_project_creation);
     if (res.pending_project_deletion) setPendingProjectDelete(res.pending_project_deletion);
     setChatAttachments([]);
-    await loadConversations();
+    void loadConversations().catch(() => setConversationsError("Nie udało się odświeżyć rozmów"));
   }
 
   async function resumeChatJob(job: PersistedActiveJob) {
@@ -625,7 +694,6 @@ export default function AssistantPage() {
   async function postChatTurn(args: {
     outgoing: string;
     userBubbleText: string;
-    priorMessages: ChatMessage[];
     attachmentsSnapshot: ChatAttachment[];
     /** Przy błędzie przywróć pole wiadomości i załączniki (tylko zwykłe wysyłanie z kompozytora). */
     onErrorRestore?: { messageDraft: string; attachments: ChatAttachment[] };
@@ -651,16 +719,11 @@ export default function AssistantPage() {
       },
     ]);
     try {
-      const historyPayload = args.priorMessages.map((m) => ({
-        role: m.role,
-        content: m.text,
-      }));
       const body: {
         message: string;
         conversation_id?: string;
         attached_file_ids?: string[];
-        history?: { role: string; content: string }[];
-      } = { message: args.outgoing, history: historyPayload };
+      } = { message: args.outgoing };
       if (conversationId) body.conversation_id = conversationId;
       const ids = args.attachmentsSnapshot.map((a) => a.id);
       if (ids.length) body.attached_file_ids = ids;
@@ -733,12 +796,10 @@ export default function AssistantPage() {
 
     const snapshot = [...chatAttachments];
     const userBubbleText = trimmed || "Załączone pliki — proszę o uwzględnienie.";
-    const prior = messages;
     setMessage("");
     await postChatTurn({
       outgoing,
       userBubbleText,
-      priorMessages: prior,
       attachmentsSnapshot: snapshot,
       onErrorRestore: { messageDraft: trimmed, attachments: snapshot },
     });
@@ -961,7 +1022,7 @@ export default function AssistantPage() {
               </div>
             )}
           </div>
-          <nav className="min-h-0 flex-1 space-y-0.5 overflow-y-auto px-1 pb-2">
+          <nav className="min-h-0 flex-1 space-y-0.5 overflow-y-auto px-1 pb-2" aria-label="Lista rozmów">
             {conversations.map((c) => (
               <div
                 key={c.id}
@@ -1030,6 +1091,16 @@ export default function AssistantPage() {
                 )}
               </div>
             ))}
+            {hasMoreConversations && (
+              <button
+                type="button"
+                onClick={() => void loadMoreConversations()}
+                disabled={loadingOlder}
+                className="min-h-11 w-full rounded-lg text-xs font-medium text-accent hover:bg-paper-100 disabled:opacity-50 dark:hover:bg-ink-800"
+              >
+                {loadingOlder ? "Wczytywanie…" : "Więcej rozmów"}
+              </button>
+            )}
           </nav>
         </aside>
         <div
@@ -1068,6 +1139,16 @@ export default function AssistantPage() {
           <div className="min-h-0 flex-1 space-y-2 overflow-y-auto overscroll-y-contain p-3 sm:space-y-3 sm:p-4">
             {loadingThread && (
               <p className="text-xs text-ink-500 sm:text-sm">Wczytywanie rozmowy…</p>
+            )}
+            {!loadingThread && hasOlderMessages && (
+              <button
+                type="button"
+                onClick={() => void loadOlderMessages()}
+                disabled={loadingOlder}
+                className="mx-auto block min-h-11 rounded-lg px-3 text-xs font-medium text-accent hover:bg-paper-100 disabled:opacity-50 dark:hover:bg-ink-800"
+              >
+                {loadingOlder ? "Wczytywanie…" : "Wczytaj starsze wiadomości"}
+              </button>
             )}
             {!loadingThread && messages.length === 0 && (
               <p className="text-xs text-ink-500 sm:text-sm">
@@ -1220,7 +1301,6 @@ export default function AssistantPage() {
                           setError(null);
                           setProjectConfirmBusy(true);
                           try {
-                            const prior = messagesRef.current;
                             const proj = await createProjectConfirmed(
                               pendingProjectCreate.confirmation_token,
                             );
@@ -1235,7 +1315,6 @@ export default function AssistantPage() {
                               await postChatTurn({
                                 outgoing: MSG_AFTER_PROJECT_CREATE_CONFIRM,
                                 userBubbleText: MSG_AFTER_PROJECT_CREATE_CONFIRM,
-                                priorMessages: prior,
                                 attachmentsSnapshot: [],
                               });
                             }

@@ -3,8 +3,8 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from uuid import UUID, uuid4
 
-from fastapi import APIRouter, Body, HTTPException, Response, status
-from sqlalchemy import select
+from fastapi import APIRouter, Body, HTTPException, Query, Response, status
+from sqlalchemy import select, tuple_
 
 from teacher_helper.adapters.http.deps import ApprovedUser, DbSession
 from teacher_helper.adapters.http.schemas import (
@@ -31,12 +31,25 @@ def _conv_out(c: ConversationORM) -> ConversationResponse:
 
 
 @router.get("", response_model=list[ConversationResponse])
-async def list_conversations(session: DbSession, user: ApprovedUser) -> list[ConversationResponse]:
+async def list_conversations(
+    session: DbSession,
+    user: ApprovedUser,
+    limit: int | None = Query(None, ge=1, le=200),
+    before_updated_at: datetime | None = None,
+    before_id: UUID | None = None,
+) -> list[ConversationResponse]:
+    """Bez ``limit`` — pełna lista (starszy frontend). Kursor = ``updated_at`` i ``id`` ostatniej pozycji strony."""
+    if (before_updated_at is None) != (before_id is None):
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, detail="Niepełny kursor")
     stmt = (
         select(ConversationORM)
         .where(ConversationORM.user_id == user.id)
-        .order_by(ConversationORM.updated_at.desc())
+        .order_by(ConversationORM.updated_at.desc(), ConversationORM.id.desc())
+        .limit(limit)
     )
+    if before_id is not None:
+        key = tuple_(ConversationORM.updated_at, ConversationORM.id)
+        stmt = stmt.where(key < tuple_(before_updated_at, before_id))
     rows = (await session.scalars(stmt)).all()
     return [_conv_out(c) for c in rows]
 
@@ -83,17 +96,33 @@ async def get_conversation_active_job(
 
 @router.get("/{conversation_id}/messages", response_model=list[MessageResponse])
 async def list_messages(
-    session: DbSession, user: ApprovedUser, conversation_id: UUID,
+    session: DbSession,
+    user: ApprovedUser,
+    conversation_id: UUID,
+    limit: int | None = Query(None, ge=1, le=200),
+    after: UUID | None = None,
+    before: UUID | None = None,
 ) -> list[MessageORM]:
+    """Zawsze rosnąco. ``after`` — przyrost po kursorze; inaczej ``limit`` wybiera najnowsze (opcjonalnie przed ``before``)."""
     c = await session.get(ConversationORM, conversation_id)
     if not c or c.user_id != user.id:
         raise HTTPException(status.HTTP_404_NOT_FOUND, detail="Rozmowa nie znaleziona")
-    stmt = (
-        select(MessageORM)
-        .where(MessageORM.conversation_id == conversation_id)
-        .order_by(MessageORM.created_at.asc())
-    )
-    return list((await session.scalars(stmt)).all())
+    if after is not None and before is not None:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, detail="Podaj tylko jeden kursor")
+    stmt = select(MessageORM).where(MessageORM.conversation_id == conversation_id)
+    key = tuple_(MessageORM.created_at, MessageORM.id)
+    cursor_id = after or before
+    if cursor_id is not None:
+        cursor = await session.get(MessageORM, cursor_id)
+        if cursor is None or cursor.conversation_id != conversation_id:
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, detail="Nieprawidłowy kursor")
+        position = tuple_(cursor.created_at, cursor.id)
+        stmt = stmt.where(key > position if after is not None else key < position)
+    newest_first = limit is not None and after is None
+    order = (MessageORM.created_at, MessageORM.id)
+    stmt = stmt.order_by(*(c.desc() if newest_first else c.asc() for c in order)).limit(limit)
+    rows = list((await session.scalars(stmt)).all())
+    return rows[::-1] if newest_first else rows
 
 
 @router.post("/{conversation_id}/ensure-folder", response_model=ConversationResponse)
