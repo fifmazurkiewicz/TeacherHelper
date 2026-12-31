@@ -23,10 +23,13 @@ class LocalStorage:
     async def put(self, data: bytes, prefix: str = "") -> str:
         suffix = uuid.uuid4().hex
         key = f"{prefix.rstrip('/')}/{suffix}" if prefix else suffix
+        await self.put_at(key, data)
+        return key
+
+    async def put_at(self, key: str, data: bytes) -> None:
         path = self._path(key)
         async with aiofiles.open(path, "wb") as f:
             await f.write(data)
-        return key
 
     async def get(self, key: str) -> bytes:
         path = self._root / key
@@ -35,5 +38,4 @@ class LocalStorage:
 
     async def delete(self, key: str) -> None:
         path = self._root / key
-        if path.is_file():
-            path.unlink()
+        path.unlink(missing_ok=True)

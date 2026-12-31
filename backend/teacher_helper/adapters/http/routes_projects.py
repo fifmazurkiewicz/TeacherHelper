@@ -278,9 +278,8 @@ async def delete_project(
         FileAssetORM.user_id == user.id,
     )
     file_rows = list((await session.scalars(stmt)).all())
-    storage = get_storage()
     for frow in file_rows:
-        await purge_file_asset(session, storage, frow)
+        await purge_file_asset(session, frow)
     await session.delete(p)
     await session.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)

@@ -10,6 +10,7 @@ from sqlalchemy.orm import selectinload
 
 from teacher_helper.config import get_settings
 from teacher_helper.infrastructure.chunking import chunk_text
+from teacher_helper.infrastructure.db.file_cleanup import queue_delete, stage_object
 from teacher_helper.infrastructure.db.models import (
     AiReadAuditORM,
     FileAssetORM,
@@ -27,13 +28,9 @@ async def delete_chunks_for_file(session: AsyncSession, file_id: UUID) -> None:
     await session.execute(delete(FileChunkORM).where(FileChunkORM.file_asset_id == file_id))
 
 
-class _StorageDeletePort:
-    async def delete(self, key: str) -> None: ...
-
-
-async def purge_file_asset(session: AsyncSession, storage: Any, row: FileAssetORM) -> None:
+async def purge_file_asset(session: AsyncSession, row: FileAssetORM) -> None:
     await delete_chunks_for_file(session, row.id)
-    await storage.delete(row.storage_key)
+    await queue_delete(session, row.storage_key)
     await session.delete(row)
 
 
@@ -188,7 +185,7 @@ async def persist_export_as_new_file(
     title = row.name.rsplit(".", 1)[0] if "." in row.name else row.name
     out_bytes, mime = await run_file_work(convert_text, text, fmt, title)
     out_name = f"{title}.{fmt}"
-    key = await storage.put(out_bytes, prefix=f"u/{user_id}")
+    key = await stage_object(session, storage, out_bytes, user_id)
     new_row = FileAssetORM(
         id=uuid.uuid4(),
         user_id=user_id,

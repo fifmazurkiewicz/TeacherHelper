@@ -12,6 +12,7 @@ from teacher_helper.adapters.http.rate_limit import check_rate_limit
 from teacher_helper.adapters.http.schemas import FileReindexDryRunResponse, FileResponse, MoveFilesRequest
 from teacher_helper.adapters.http.upload_limits import MAX_FILE_BYTES, UploadRoute
 from teacher_helper.config import get_settings
+from teacher_helper.infrastructure.db.file_cleanup import stage_object
 from teacher_helper.infrastructure.db.file_ops import index_file_content, purge_file_asset
 from teacher_helper.infrastructure.db.models import (
     FileAssetORM,
@@ -85,7 +86,7 @@ async def upload_file(
     raw = await file.read(MAX_FILE_BYTES + 1)
     if len(raw) > MAX_FILE_BYTES:
         raise HTTPException(status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, detail="Maks. 50 MB")
-    key = await _storage.put(raw, prefix=f"u/{user.id}")
+    key = await stage_object(session, _storage, raw, user.id)
     name = file.filename or "upload.bin"
     mime = file.content_type or "application/octet-stream"
     row = FileAssetORM(
@@ -307,7 +308,7 @@ async def delete_file(
                     "message": "Potwierdź usunięcie — POST /v1/files/{id}/prepare-delete, potem DELETE z nagłówkiem X-Resource-Confirmation.",
                 },
             )
-    await purge_file_asset(session, _storage, row)
+    await purge_file_asset(session, row)
     await session.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
