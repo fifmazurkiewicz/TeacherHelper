@@ -24,6 +24,7 @@ dependencies = [
     "fpdf2>=2.8.0,<3",
     "python-pptx>=1.0.0,<2",
     "pgvector>=0.3.0,<0.4",
+    "pillow>=12.2.0,<13",
     "sentry-sdk==2.73.0",
 ]
 

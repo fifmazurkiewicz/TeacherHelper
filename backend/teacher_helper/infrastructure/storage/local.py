@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import uuid
+from collections.abc import AsyncIterator
 from pathlib import Path
 
 import aiofiles
@@ -35,6 +36,19 @@ class LocalStorage:
         path = self._root / key
         async with aiofiles.open(path, "rb") as f:
             return await f.read()
+
+    async def open(self, key: str) -> tuple[int, AsyncIterator[bytes]]:
+        f = await aiofiles.open(self._root / key, "rb")
+        size = (self._root / key).stat().st_size
+
+        async def chunks() -> AsyncIterator[bytes]:
+            try:
+                while chunk := await f.read(256 * 1024):
+                    yield chunk
+            finally:
+                await f.close()
+
+        return size, chunks()
 
     async def delete(self, key: str) -> None:
         path = self._root / key

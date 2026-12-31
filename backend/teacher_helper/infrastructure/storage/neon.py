@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import uuid
+from collections.abc import AsyncIterator
 from typing import Any
 
 import boto3
@@ -12,6 +13,7 @@ from teacher_helper.config import get_settings
 
 # Neon Object Storage pozwala na presigned URL ważny najwyżej 7 dni.
 MAX_SIGNED_URL_SECONDS = 7 * 24 * 3600
+STREAM_CHUNK_BYTES = 256 * 1024
 
 
 class NeonStorage:
@@ -55,6 +57,20 @@ class NeonStorage:
             return await asyncio.to_thread(body.read)
         finally:
             body.close()
+
+    async def open(self, key: str) -> tuple[int, AsyncIterator[bytes]]:
+        """Rozmiar i strumień obiektu; brak obiektu zgłaszany przed wysłaniem odpowiedzi."""
+        response = await asyncio.to_thread(self._client.get_object, Bucket=self._bucket, Key=key)
+        body = response["Body"]
+
+        async def chunks() -> AsyncIterator[bytes]:
+            try:
+                while chunk := await asyncio.to_thread(body.read, STREAM_CHUNK_BYTES):
+                    yield chunk
+            finally:
+                body.close()
+
+        return response["ContentLength"], chunks()
 
     async def delete(self, key: str) -> None:
         try:
