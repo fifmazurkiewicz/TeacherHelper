@@ -18,6 +18,7 @@ from teacher_helper.infrastructure.db.models import (
     FileStatus,
 )
 from teacher_helper.infrastructure.embeddings import embed_text, embed_texts
+from teacher_helper.infrastructure.file_workers import run_file_work
 from teacher_helper.infrastructure.text_extract import extract_plain_text
 from teacher_helper.infrastructure.vector_search import rag_score_passes, search_vector_chunks
 
@@ -42,7 +43,7 @@ async def index_file_content(
     raw: bytes,
     filename: str,
 ) -> None:
-    text = extract_plain_text(raw, file_row.mime_type, filename)
+    text = await run_file_work(extract_plain_text, raw, file_row.mime_type, filename)
     if not text.strip():
         return
     await delete_chunks_for_file(session, file_row.id)
@@ -180,12 +181,12 @@ async def persist_export_as_new_file(
         raise ValueError("Plik nie znaleziony")
 
     raw = await storage.get(row.storage_key)
-    text = extract_plain_text(raw, row.mime_type, row.name)
+    text = await run_file_work(extract_plain_text, raw, row.mime_type, row.name)
     if not text.strip():
         raise ValueError("Brak tekstu do eksportu")
 
     title = row.name.rsplit(".", 1)[0] if "." in row.name else row.name
-    out_bytes, mime = convert_text(text, fmt, title=title)
+    out_bytes, mime = await run_file_work(convert_text, text, fmt, title)
     out_name = f"{title}.{fmt}"
     key = await storage.put(out_bytes, prefix=f"u/{user_id}")
     new_row = FileAssetORM(

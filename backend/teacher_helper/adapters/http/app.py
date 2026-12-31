@@ -123,6 +123,12 @@ def create_app() -> FastAPI:
         max_age=86_400,
     )
 
+    from teacher_helper.infrastructure.text_extract import DocumentTooLarge
+
+    @app.exception_handler(DocumentTooLarge)
+    async def _document_limit(request: Request, exc: DocumentTooLarge) -> JSONResponse:
+        return JSONResponse(status_code=413, content={"detail": "Zbyt duży dokument po rozpakowaniu"})
+
     @app.exception_handler(AccountingError)
     async def _accounting_error(request: Request, exc: AccountingError) -> JSONResponse:
         return JSONResponse(status_code=503, content={"detail": str(exc)})

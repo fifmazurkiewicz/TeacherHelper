@@ -10,6 +10,7 @@ from sqlalchemy import func, select
 from teacher_helper.adapters.http.deps import ApprovedUser, DbSession
 from teacher_helper.adapters.http.rate_limit import check_rate_limit
 from teacher_helper.adapters.http.schemas import FileReindexDryRunResponse, FileResponse, MoveFilesRequest
+from teacher_helper.adapters.http.upload_limits import MAX_FILE_BYTES, UploadRoute
 from teacher_helper.config import get_settings
 from teacher_helper.infrastructure.db.file_ops import index_file_content, purge_file_asset
 from teacher_helper.infrastructure.db.models import (
@@ -20,6 +21,7 @@ from teacher_helper.infrastructure.db.models import (
     ProjectORM,
     TopicORM,
 )
+from teacher_helper.infrastructure.file_workers import run_file_work
 from teacher_helper.infrastructure.storage.factory import get_storage
 from teacher_helper.security.resource_confirmation import (
     ACTION_DELETE_FILE,
@@ -29,7 +31,7 @@ from teacher_helper.security.resource_confirmation import (
     verify_resource_confirmation_token,
 )
 
-router = APIRouter(prefix="/v1/files", tags=["files"])
+router = APIRouter(route_class=UploadRoute, prefix="/v1/files", tags=["files"])
 _storage = get_storage()
 
 
@@ -80,8 +82,8 @@ async def upload_file(
         top = await session.get(TopicORM, tid)
         if not top or top.user_id != user.id:
             raise HTTPException(status.HTTP_400_BAD_REQUEST, detail="Temat nie należy do użytkownika")
-    raw = await file.read()
-    if len(raw) > 50 * 1024 * 1024:
+    raw = await file.read(MAX_FILE_BYTES + 1)
+    if len(raw) > MAX_FILE_BYTES:
         raise HTTPException(status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, detail="Maks. 50 MB")
     key = await _storage.put(raw, prefix=f"u/{user.id}")
     name = file.filename or "upload.bin"
@@ -333,7 +335,7 @@ async def export_file(
         )
 
     raw = await _storage.get(row.storage_key)
-    text = extract_plain_text(raw, row.mime_type, row.name)
+    text = await run_file_work(extract_plain_text, raw, row.mime_type, row.name)
     if not text.strip():
         raise HTTPException(
             status.HTTP_422_UNPROCESSABLE_ENTITY,
@@ -341,7 +343,7 @@ async def export_file(
         )
 
     title = row.name.rsplit(".", 1)[0] if "." in row.name else row.name
-    out_bytes, mime = convert_text(text, fmt, title=title)
+    out_bytes, mime = await run_file_work(convert_text, text, fmt, title)
     out_name = f"{title}.{fmt}"
 
     return Response(

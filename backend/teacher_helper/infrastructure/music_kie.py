@@ -182,8 +182,10 @@ async def download_audio_url(url: str, *, timeout: float = 180.0, max_bytes: int
         raise ValueError("untrusted_audio_url")
     data = bytearray()
     async with httpx.AsyncClient(timeout=timeout, follow_redirects=False) as client:
-        async with client.stream("GET", target) as response:
+        async with client.stream("GET", target, headers={"Accept-Encoding": "identity"}) as response:
             response.raise_for_status()
+            if response.headers.get("content-encoding", "identity").lower() != "identity":
+                raise ValueError("unexpected_audio_encoding")
             async for chunk in response.aiter_bytes():
                 if len(data) + len(chunk) > max_bytes:
                     raise ValueError("audio_response_too_large")

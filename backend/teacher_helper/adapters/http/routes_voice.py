@@ -11,13 +11,13 @@ from pydantic import BaseModel
 
 from teacher_helper.adapters.http.deps import ApprovedUser, DbSession
 from teacher_helper.adapters.http.rate_limit import check_rate_limit
+from teacher_helper.adapters.http.upload_limits import MAX_AUDIO_BYTES, UploadRoute
 from teacher_helper.config import get_settings
 
 logger = logging.getLogger(__name__)
 
-router = APIRouter(prefix="/v1/voice", tags=["voice"])
 
-MAX_AUDIO_BYTES = 15 * 1024 * 1024
+router = APIRouter(route_class=UploadRoute, prefix="/v1/voice", tags=["voice"])
 
 
 class TranscribeResponse(BaseModel):
@@ -39,7 +39,7 @@ async def transcribe_audio(
             status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="Transkrypcja głosu nie jest skonfigurowana. Ustaw XAI_API_KEY w .env (klucz z https://console.x.ai).",
         )
-    raw = await file.read()
+    raw = await file.read(MAX_AUDIO_BYTES + 1)
     if not raw:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, detail="Pusty plik audio.")
     if len(raw) > MAX_AUDIO_BYTES:

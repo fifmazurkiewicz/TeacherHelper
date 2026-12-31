@@ -32,6 +32,7 @@ from teacher_helper.infrastructure.db.llm_usage import (
 )
 from teacher_helper.infrastructure.db.models import FileAssetORM, FileStatus, KieOutputORM, ProjectORM, UserORM
 from teacher_helper.infrastructure.export import text_to_docx, text_to_pdf, text_to_pptx
+from teacher_helper.infrastructure.file_workers import run_file_work
 from teacher_helper.infrastructure.lyria_openrouter import OpenRouterLyriaMusicGenerator
 from teacher_helper.infrastructure.music_kie import (
     KIE_STATUSES_WITH_POSSIBLE_AUDIO,
@@ -2454,7 +2455,7 @@ class ChatOrchestratorUseCase:
         name_l = (row.name or "").lower()
         source_images: dict[int, bytes] = {}
         if name_l.endswith(".pptx"):
-            spec, source_images = pptx_to_spec_and_images(raw)
+            spec, source_images = await run_file_work(pptx_to_spec_and_images, raw)
         else:
             spec = self._load_presentation_spec_from_file(raw, name_l)
         if not spec:
@@ -2560,7 +2561,7 @@ class ChatOrchestratorUseCase:
             "companion_id": str(plan_id),
             "edited_from_file_id": str(fid),
         }
-        idx_pptx = (plan_plain or extract_pptx_plain_text(pptx_b) or plan_text)[:20000]
+        idx_pptx = (plan_plain or await run_file_work(extract_pptx_plain_text, pptx_b) or plan_text)[:20000]
         pptx_id = await self._persist_file(
             session, user_id, project_id, "presentation",
             data=pptx_b, mime="application/vnd.openxmlformats-officedocument.presentationml.presentation",
