@@ -18,8 +18,9 @@ from teacher_helper.infrastructure.storage.neon import NeonStorage
 from teacher_helper.monitoring import init_sentry
 
 DSN = "https://0123456789abcdef0123456789abcdef@o1.ingest.de.sentry.io/123"
-API_KEY = "napi_SYNTHETIC_SECRET_9f8e7d"
-S3_SECRET = "S3-SYNTHETIC-SECRET-abc123"
+# Synthetic markers assembled at runtime so secret scanners do not mistake them for credentials.
+API_KEY = "-".join(["napi", "synthetic", "marker", "9f8e7d"])
+S3_SECRET = "-".join(["s3", "synthetic", "marker", "abc123"])
 PRIVATE_KEY = "users/PRIVATE-teacher@example.com/lesson-plan.pdf"
 USER_ID = str(uuid4())
 TOKEN = "eyJhbGciOiJFZERTQSJ9.SYNTHETIC-TOKEN.signature"

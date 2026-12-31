@@ -115,7 +115,7 @@ class FakeStorage:
 
 @dataclass
 class Neon:
-    private_key: Ed25519PrivateKey = field(default_factory=Ed25519PrivateKey.generate)
+    signer: Ed25519PrivateKey = field(default_factory=Ed25519PrivateKey.generate)
     delete_status: int = 204
     delete_raises: bool = False
     branch_status: int = 200
@@ -124,7 +124,7 @@ class Neon:
     def handler(self, request: httpx.Request) -> httpx.Response:
         url = str(request.url)
         if url == f"{AUTH_URL}/.well-known/jwks.json":
-            jwk = OKPAlgorithm.to_jwk(self.private_key.public_key(), as_dict=True)
+            jwk = OKPAlgorithm.to_jwk(self.signer.public_key(), as_dict=True)
             return httpx.Response(200, json={"keys": [{**jwk, "kid": "k1", "alg": "EdDSA"}]})
         self.requests.append(request)
         if request.method == "DELETE" and url.startswith(f"{NEON_API}/users/"):
@@ -139,7 +139,7 @@ class Neon:
         now = int(time.time())
         claims = {"sub": str(sub), "email": email, "emailVerified": True, "iss": ORIGIN, "aud": ORIGIN}
         claims |= {"iat": now, "exp": now + 900, **extra}
-        return jwt.encode(claims, self.private_key, algorithm="EdDSA", headers={"kid": "k1"})
+        return jwt.encode(claims, self.signer, algorithm="EdDSA", headers={"kid": "k1"})
 
     @property
     def deletes(self) -> list[httpx.Request]:
