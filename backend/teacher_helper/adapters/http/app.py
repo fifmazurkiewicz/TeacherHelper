@@ -29,6 +29,7 @@ from teacher_helper.config import get_settings
 from teacher_helper.infrastructure.db.session import async_session_factory
 from teacher_helper.infrastructure.jobs import reap_stale_running_jobs
 from teacher_helper.infrastructure.retention import enforce_operational_retention
+from teacher_helper.use_cases.budget import AccountingError, BudgetExceeded
 
 logger = logging.getLogger(__name__)
 
@@ -121,6 +122,15 @@ def create_app() -> FastAPI:
         expose_headers=["Content-Disposition"],
         max_age=86_400,
     )
+
+    @app.exception_handler(AccountingError)
+    async def _accounting_error(request: Request, exc: AccountingError) -> JSONResponse:
+        return JSONResponse(status_code=503, content={"detail": str(exc)})
+
+    @app.exception_handler(BudgetExceeded)
+    async def _budget_denied(request: Request, exc: BudgetExceeded) -> JSONResponse:
+        return JSONResponse(status_code=429, content={"detail": str(exc)})
+
     @app.exception_handler(Exception)
     async def _unhandled_exception(request: Request, exc: Exception) -> JSONResponse:
         logger.error(

@@ -262,3 +262,28 @@ async def test_disabled_callback_prevents_paid_separation(db, provider, monkeypa
             await music.separate_vocals(session, owner, source.id)
         assert exc.value.status_code == 503
         assert not provider[1]
+
+
+async def test_failed_accounting_keeps_accepted_task_private_and_reserved(db, provider):
+    from sqlalchemy import text
+
+    from teacher_helper.infrastructure.db.models import LlmBudgetReservationORM
+    from teacher_helper.use_cases.budget import AccountingError
+
+    async with db.begin() as session:
+        owner = UserORM(email="owner@example.test")
+        session.add(owner)
+        await session.flush()
+        source = FileAssetORM(user_id=owner.id, storage_key="original", name="source.mp3", mime_type="audio/mpeg")
+        session.add(source)
+        await session.execute(text("ALTER TABLE llm_usage_log ADD CONSTRAINT private_sentinel CHECK (false)"))
+
+    async with db() as session:
+        with pytest.raises(AccountingError) as failure:
+            await music.separate_vocals(session, owner, source.id)
+    assert "private_sentinel" not in str(failure.value)
+    assert str(owner.id) not in str(failure.value)
+    async with db() as session:
+        task = await session.get(KieTaskORM, "split")
+        assert (task.user_id, task.source_id) == (owner.id, source.id)
+        assert await session.scalar(select(LlmBudgetReservationORM.user_id)) == owner.id

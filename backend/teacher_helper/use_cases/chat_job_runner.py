@@ -22,6 +22,7 @@ from teacher_helper.infrastructure.jobs import (
     mark_job_error,
 )
 from teacher_helper.infrastructure.system_incidents import record_system_incident
+from teacher_helper.use_cases.budget import BudgetExceeded
 from teacher_helper.use_cases.conversation_context import build_history_with_rolling_summary, cap_orchestrator_history
 from teacher_helper.use_cases.error_reporting import report_error
 from teacher_helper.use_cases.provider_errors import CHAT_FAILURE_MESSAGE, FailureCode, ProviderError
@@ -164,6 +165,10 @@ async def run_chat_job(job_id: UUID, user_id: UUID, body: ChatRequest) -> None:
                 logger.warning("Discarded late chat result for %s", job_id)
                 return
             await session.commit()
+        except BudgetExceeded as exc:
+            await session.rollback()
+            async with async_session_factory.begin() as err_sess:
+                await mark_job_error(err_sess, job_id, str(exc))
         except Exception as exc:
             await session.rollback()
             failure = exc if isinstance(exc, ProviderError) else ProviderError(FailureCode.UNKNOWN)

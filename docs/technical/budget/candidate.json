@@ -1,0 +1,236 @@
+{
+  "schema_version": 2,
+  "diagram_type": "workflow",
+  "meta": {
+    "title": "Monthly budget for a paid model call",
+    "output": "docs/technical/budget/reservations.html",
+    "quality_profile": "showcase",
+    "visual_preset": "signal-flow",
+    "repository": {
+      "url": "https://github.com/fifmazurkiewicz/TeacherHelper.git",
+      "revision": "a88ba4e991c514aafe39a668a5369b951afe6b2f"
+    }
+  },
+  "lanes": [
+    {
+      "id": "app",
+      "label": "Application"
+    },
+    {
+      "id": "db",
+      "label": "Accounting flow"
+    },
+    {
+      "id": "stop",
+      "label": "Exceptions",
+      "variant": "exception"
+    }
+  ],
+  "nodes": [
+    {
+      "id": "request",
+      "lane": "app",
+      "col": 0,
+      "type": "backend",
+      "label": "Model request",
+      "sublabel": "Paid text operation",
+      "width": 175,
+      "sources": [
+        {
+          "path": "backend/teacher_helper/infrastructure/db/llm_usage.py",
+          "line": 353,
+          "end_line": 356
+        }
+      ]
+    },
+    {
+      "id": "check",
+      "lane": "db",
+      "col": 0,
+      "type": "security",
+      "label": "Check limits",
+      "sublabel": "UTC spend + holds",
+      "width": 175,
+      "sources": [
+        {
+          "path": "backend/teacher_helper/infrastructure/db/budget.py",
+          "line": 43,
+          "end_line": 66
+        }
+      ]
+    },
+    {
+      "id": "hold",
+      "lane": "db",
+      "col": 1,
+      "type": "database",
+      "label": "Reserve funds",
+      "sublabel": "Commit estimate",
+      "width": 175,
+      "sources": [
+        {
+          "path": "backend/teacher_helper/infrastructure/db/budget.py",
+          "line": 67,
+          "end_line": 67
+        }
+      ]
+    },
+    {
+      "id": "call",
+      "lane": "db",
+      "col": 2,
+      "type": "cloud",
+      "label": "Provider call",
+      "sublabel": "Budget lock released",
+      "width": 175,
+      "sources": [
+        {
+          "path": "backend/teacher_helper/infrastructure/db/llm_usage.py",
+          "line": 341,
+          "end_line": 356
+        }
+      ]
+    },
+    {
+      "id": "cost",
+      "lane": "db",
+      "col": 3,
+      "type": "backend",
+      "label": "Read usage",
+      "sublabel": "Price or estimate",
+      "width": 175,
+      "sources": [
+        {
+          "path": "backend/teacher_helper/infrastructure/db/budget.py",
+          "line": 81,
+          "end_line": 85
+        }
+      ]
+    },
+    {
+      "id": "settle",
+      "lane": "db",
+      "col": 4,
+      "type": "database",
+      "label": "Settle once",
+      "sublabel": "Replace hold with cost",
+      "width": 175,
+      "sources": [
+        {
+          "path": "backend/teacher_helper/infrastructure/db/budget.py",
+          "line": 69,
+          "end_line": 85
+        }
+      ]
+    },
+    {
+      "id": "deny",
+      "lane": "stop",
+      "col": 0,
+      "type": "security",
+      "label": "Deny request",
+      "sublabel": "Insufficient balance",
+      "width": 175,
+      "sources": [
+        {
+          "path": "backend/teacher_helper/infrastructure/db/budget.py",
+          "line": 64,
+          "end_line": 66
+        }
+      ]
+    },
+    {
+      "id": "release",
+      "lane": "stop",
+      "col": 2,
+      "type": "backend",
+      "label": "Release hold",
+      "sublabel": "Call failed or cancelled",
+      "width": 175,
+      "sources": [
+        {
+          "path": "backend/teacher_helper/infrastructure/db/budget.py",
+          "line": 107,
+          "end_line": 112
+        }
+      ]
+    },
+    {
+      "id": "retain",
+      "lane": "stop",
+      "col": 4,
+      "type": "database",
+      "label": "Keep hold",
+      "sublabel": "Settlement failed",
+      "width": 175,
+      "sources": [
+        {
+          "path": "backend/teacher_helper/infrastructure/db/budget.py",
+          "line": 69,
+          "end_line": 85
+        }
+      ]
+    }
+  ],
+  "edges": [
+    {
+      "id": "request-check",
+      "from": "request",
+      "to": "check",
+      "variant": "emphasis"
+    },
+    {
+      "id": "check-hold",
+      "from": "check",
+      "to": "hold",
+      "variant": "emphasis"
+    },
+    {
+      "id": "hold-call",
+      "from": "hold",
+      "to": "call",
+      "variant": "emphasis"
+    },
+    {
+      "id": "call-cost",
+      "from": "call",
+      "to": "cost",
+      "variant": "emphasis"
+    },
+    {
+      "id": "cost-settle",
+      "from": "cost",
+      "to": "settle",
+      "variant": "emphasis"
+    },
+    {
+      "id": "check-deny",
+      "from": "check",
+      "to": "deny",
+      "variant": "security",
+      "role": "error"
+    },
+    {
+      "id": "call-release",
+      "from": "call",
+      "to": "release",
+      "variant": "security",
+      "role": "error"
+    },
+    {
+      "id": "settle-retain",
+      "from": "settle",
+      "to": "retain",
+      "variant": "security",
+      "role": "error"
+    }
+  ],
+  "mainPath": [
+    "request",
+    "check",
+    "hold",
+    "call",
+    "cost",
+    "settle"
+  ]
+}

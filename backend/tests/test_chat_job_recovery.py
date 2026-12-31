@@ -15,10 +15,13 @@ from teacher_helper.infrastructure.db.llm_usage import record_usage_log
 from teacher_helper.infrastructure.db.models import (
     Base,
     ConversationORM,
+    FileAssetORM,
+    LlmBudgetReservationORM,
     LlmUsageLogORM,
     MessageORM,
     ProjectORM,
     SystemIncidentORM,
+    TopicORM,
     UserORM,
 )
 from teacher_helper.infrastructure.jobs import (
@@ -35,7 +38,10 @@ from teacher_helper.use_cases.chat_orchestrator import ChatResult
 @pytest.fixture
 async def chat(postgres, monkeypatch):
     engine = create_async_engine(postgres)
-    models = [UserORM, ProjectORM, ConversationORM, MessageORM, GenerationJobORM, LlmUsageLogORM, SystemIncidentORM]
+    models = [
+        UserORM, ProjectORM, TopicORM, FileAssetORM, ConversationORM, MessageORM,
+        GenerationJobORM, LlmUsageLogORM, LlmBudgetReservationORM, SystemIncidentORM,
+    ]
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all, tables=[m.__table__ for m in models])
     sessions = async_sessionmaker(engine, expire_on_commit=False)
@@ -125,3 +131,22 @@ async def test_generation_racing_reaper(chat, monkeypatch, expire):
         else:
             assert final.status == "done" and final.result["reply"] == "answer"
             assert list(messages) == ["answer"]
+
+
+async def test_budget_denial_is_not_a_provider_incident(chat, monkeypatch):
+    from teacher_helper.use_cases.chat_orchestrator import ChatOrchestratorUseCase
+
+    class Model:
+        async def complete_with_tools(self, *args):
+            pytest.fail("over-budget job reached provider")
+
+    sessions, job = chat
+    async with sessions.begin() as session:
+        user = await session.get(UserORM, job.user_id)
+        user.llm_monthly_cost_limit_usd = Decimal("0.01")
+    monkeypatch.setattr(runner, "_orchestrator", ChatOrchestratorUseCase(Model(), None))
+    await runner.run_chat_job(job.id, job.user_id, ChatRequest(message="Hello"))
+    async with sessions() as session:
+        current = await get_job(session, job.id)
+        assert current.status == "error" and "limicie" in current.error
+        assert not await session.scalar(select(SystemIncidentORM).where(SystemIncidentORM.user_id == job.user_id))

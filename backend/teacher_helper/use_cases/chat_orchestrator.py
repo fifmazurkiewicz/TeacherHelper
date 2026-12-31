@@ -16,6 +16,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from teacher_helper.config import get_settings
+from teacher_helper.infrastructure.db.budget import IMAGE_USD, reserve
 from teacher_helper.infrastructure.db.file_ops import (
     category_for_module,
     index_file_content,
@@ -26,9 +27,8 @@ from teacher_helper.infrastructure.db.file_ops import (
 from teacher_helper.infrastructure.db.kie_tasks import existing_output, lock_generation, register_generation
 from teacher_helper.infrastructure.db.llm_usage import (
     LangfuseTraceContext,
+    billed_completion,
     record_langfuse_model_call_sync,
-    record_llm_usage_event,
-    record_usage_log,
 )
 from teacher_helper.infrastructure.db.models import FileAssetORM, FileStatus, KieOutputORM, ProjectORM, UserORM
 from teacher_helper.infrastructure.export import text_to_docx, text_to_pdf, text_to_pptx
@@ -60,6 +60,7 @@ from teacher_helper.security.resource_confirmation import (
     create_project_creation_token,
     create_resource_confirmation_token,
 )
+from teacher_helper.use_cases.budget import BudgetExceeded
 from teacher_helper.use_cases.ports import (
     ImageGeneratorPort,
     LlmClientPort,
@@ -71,35 +72,6 @@ from teacher_helper.use_cases.ports import (
 )
 
 logger = logging.getLogger(__name__)
-
-
-async def _record_model_cost_usd(
-    session: AsyncSession,
-    *,
-    user_id: UUID,
-    provider: str,
-    model: str,
-    call_kind: str,
-    module_name: str | None,
-    cost_usd: float | None,
-    prompt_tokens: int | None = None,
-    completion_tokens: int | None = None,
-    total_tokens: int | None = None,
-) -> None:
-    if cost_usd is None and prompt_tokens is None and completion_tokens is None:
-        return
-    await record_usage_log(
-        session,
-        user_id=user_id,
-        provider=provider,
-        model=model,
-        call_kind=call_kind,
-        module_name=module_name,
-        prompt_tokens=prompt_tokens,
-        completion_tokens=completion_tokens,
-        total_tokens=total_tokens,
-        cost_usd=cost_usd,
-    )
 
 
 def _tavily_enabled() -> bool:
@@ -1642,17 +1614,16 @@ class ChatOrchestratorUseCase:
         tools_eff = get_tool_definitions()
         sys_eff = orchestrator_system_prompt()
         logger.debug("Calling LLM (%s) with %d messages, %d tools", type(self._llm).__name__, len(api_messages), len(tools_eff))
-        completion = await self._llm.complete_with_tools(sys_eff, api_messages, tools_eff)
+        completion = await billed_completion(
+            session, self._llm, user_id=user_id, call_kind="orchestrator", module_name=None,
+            messages=api_messages, tools=tools_eff, system_text=sys_eff, user_text=user_content, dry_run=dry_run,
+            trace_context=trace_context,
+        )
         logger.debug(
             "LLM response: provider=%s model=%s finish=%s tool_calls=%d text_len=%d tokens=%s",
             completion.provider, completion.model, completion.finish_reason,
             len(completion.tool_calls), len(completion.text or ""),
             completion.resolved_total_tokens(),
-        )
-        await record_llm_usage_event(
-            session, user_id=user_id, call_kind="orchestrator", module_name=None,
-            completion=completion, system_text=sys_eff, user_text=user_content, dry_run=dry_run,
-            trace_context=trace_context,
         )
 
         if not dry_run and _should_retry_llm_for_library_persist(completion, message, history):
@@ -1667,23 +1638,20 @@ class ChatOrchestratorUseCase:
                 "już powstał, dopóki nie użyjesz **generate_*** (lub **export_library_file** / **edit_presentation**)."
             )
             api_retry = [*api_messages, {"role": "user", "content": correction}]
-            completion = await self._llm.complete_with_tools(
-                sys_eff, api_retry, tools_eff,
-            )
-            logger.debug(
-                "LLM retry (persist): tool_calls=%d text_len=%d",
-                len(completion.tool_calls), len(completion.text or ""),
-            )
-            await record_llm_usage_event(
-                session,
+            completion = await billed_completion(
+                session, self._llm,
                 user_id=user_id,
                 call_kind="orchestrator_retry",
                 module_name=None,
-                completion=completion,
+                messages=api_retry, tools=tools_eff,
                 system_text=sys_eff,
                 user_text=f"{user_content}\n\n[retry_persist]\n{correction}",
                 dry_run=dry_run,
                 trace_context=trace_context,
+            )
+            logger.debug(
+                "LLM retry (persist): tool_calls=%d text_len=%d",
+                len(completion.tool_calls), len(completion.text or ""),
             )
 
         return await self._process_tool_calls(
@@ -1995,11 +1963,16 @@ class ChatOrchestratorUseCase:
                     )
                     if write_note:
                         reply_parts.append(write_note)
-                    e_fids, e_note = await self._handle_edit_presentation(
-                        session, user_id, write_pid, user_message, dynamic_context, tc.arguments,
-                        last_created_in_turn=last_created_file_id,
-                        trace_context=trace_context,
-                    )
+                    try:
+                        e_fids, e_note = await self._handle_edit_presentation(
+                            session, user_id, write_pid, user_message, dynamic_context, tc.arguments,
+                            last_created_in_turn=last_created_file_id,
+                            trace_context=trace_context,
+                        )
+                    except BudgetExceeded as exc:
+                        side_effects_skipped = True
+                        reply_parts.append(str(exc))
+                        break
                     if e_fids:
                         for ef in e_fids:
                             created.append(ef)
@@ -2052,10 +2025,16 @@ class ChatOrchestratorUseCase:
                     )
                     if write_note:
                         reply_parts.append(write_note)
-                    mod_fids, mod_note = await self._run_module(
-                        session, user_id, write_pid, module, user_message, dynamic_context, tc.arguments,
-                        trace_context=trace_context,
-                    )
+                    try:
+                        mod_fids, mod_note = await self._run_module(
+                            session, user_id, write_pid, module, user_message, dynamic_context, tc.arguments,
+                            trace_context=trace_context,
+                        )
+                    except BudgetExceeded as exc:
+                        side_effects_skipped = True
+                        reply_parts.append(str(exc))
+                        run_modules.pop()
+                        break
                     if mod_fids:
                         for mod_fid in mod_fids:
                             created.append(mod_fid)
@@ -2177,17 +2156,16 @@ class ChatOrchestratorUseCase:
         args_str = json.dumps(args_for_prompt, ensure_ascii=False) if args_for_prompt else ""
         user_part = f"Kontekst:\n{context}\n\nParametry:\n{args_str}\n\nProśba:\n{user_message}"
         logger.debug("Running module %r via %s", mod, type(self._llm_modules).__name__)
-        mod_completion = await self._llm_modules.complete(sys_prompt, user_part)
+        mod_completion = await billed_completion(
+            session, self._llm_modules, user_id=user_id, call_kind="module", module_name=mod,
+            system_text=sys_prompt, user_text=user_part,
+            trace_context=trace_context,
+        )
         logger.debug(
             "Module %r result: provider=%s model=%s text_len=%d tokens=%s finish=%s",
             mod, mod_completion.provider, mod_completion.model,
             len(mod_completion.text or ""), mod_completion.resolved_total_tokens(),
             mod_completion.finish_reason,
-        )
-        await record_llm_usage_event(
-            session, user_id=user_id, call_kind="module", module_name=mod,
-            completion=mod_completion, system_text=sys_prompt, user_text=user_part,
-            trace_context=trace_context,
         )
         content = mod_completion.text if mod_completion.text is not None else ""
         trunc_note: str | None = None
@@ -2248,21 +2226,15 @@ class ChatOrchestratorUseCase:
         gen = self._image_gen
         for idx, prompt in work:
             try:
-                result = await gen.generate(
-                    prompt, style=None, size="1248x832", user_id=user_id
-                )
+                async with reserve(session, user_id, IMAGE_USD) as hold:
+                    result = await gen.generate(
+                        prompt, style=None, size="1248x832", user_id=user_id
+                    )
+                    await hold.media("openrouter", result.model, "presentation_image", result.cost_usd)
                 if result.image_data:
                     out[idx] = result.image_data
-                    if result.cost_usd is not None:
-                        await _record_model_cost_usd(
-                            session,
-                            user_id=user_id,
-                            provider="openrouter",
-                            model=result.model,
-                            call_kind="module",
-                            module_name="presentation_image",
-                            cost_usd=result.cost_usd,
-                        )
+            except BudgetExceeded:
+                break
             except Exception as exc:
                 logger.warning("Grafika do slajdu %s: %s", idx, str(exc)[:500])
         return out
@@ -2282,10 +2254,9 @@ class ChatOrchestratorUseCase:
         args_for_prompt.pop("project_id", None)
         args_str = json.dumps(args_for_prompt, ensure_ascii=False) if args_for_prompt else ""
         user_part = f"Kontekst:\n{context}\n\nParametry:\n{args_str}\n\nProśba:\n{user_message}"
-        mod_completion = await self._llm_modules.complete(sys_prompt, user_part)
-        await record_llm_usage_event(
-            session, user_id=user_id, call_kind="module", module_name="presentation",
-            completion=mod_completion, system_text=sys_prompt, user_text=user_part,
+        mod_completion = await billed_completion(
+            session, self._llm_modules, user_id=user_id, call_kind="module", module_name="presentation",
+            system_text=sys_prompt, user_text=user_part,
             trace_context=trace_context,
         )
         content = mod_completion.text if mod_completion.text is not None else ""
@@ -2508,10 +2479,9 @@ class ChatOrchestratorUseCase:
             f"{json.dumps(edit_payload, ensure_ascii=False)[:50000]}\n\nOryginalna prośba użytkownika (cała wiadomość):"
             f"\n{user_message}\n"
         )
-        comp = await self._llm_modules.complete(PRESENTATION_EDIT_SYSTEM, user_part)
-        await record_llm_usage_event(
-            session, user_id=user_id, call_kind="module", module_name="presentation_edit",
-            completion=comp, system_text=PRESENTATION_EDIT_SYSTEM, user_text=user_part,
+        comp = await billed_completion(
+            session, self._llm_modules, user_id=user_id, call_kind="module", module_name="presentation_edit",
+            system_text=PRESENTATION_EDIT_SYSTEM, user_text=user_part,
             trace_context=trace_context,
         )
         new_spec = parse_presentation_json(comp.text or "")
@@ -2629,7 +2599,11 @@ class ChatOrchestratorUseCase:
         dur = max(1, min(cap, dur))
         s = get_settings()
         try:
-            result = await gen.generate(desc, duration_seconds=dur, mode="sfx")
+            async with reserve(session, user_id, s.elevenlabs_sfx_estimated_cost_usd) as hold:
+                result = await gen.generate(desc, duration_seconds=dur, mode="sfx")
+                await hold.media("elevenlabs", result.model, "sound")
+        except BudgetExceeded:
+            raise
         except TimeoutError as exc:
             logger.warning("ElevenLabs SFX timeout user=%s: %s", user_id, exc)
             return [], f"Timeout generowania dźwięku: {exc!s:.200}"
@@ -2649,15 +2623,6 @@ class ChatOrchestratorUseCase:
             usage=None,
             cost_usd=s.elevenlabs_sfx_estimated_cost_usd,
             trace_context=trace_context,
-        )
-        await _record_model_cost_usd(
-            session,
-            user_id=user_id,
-            provider="elevenlabs",
-            model=result.model,
-            call_kind="module",
-            module_name="sound",
-            cost_usd=s.elevenlabs_sfx_estimated_cost_usd,
         )
         ext = "mp3" if result.mime_type == "audio/mpeg" else "wav"
         extra: dict[str, Any] = {
@@ -2707,22 +2672,14 @@ class ChatOrchestratorUseCase:
 
         if self._image_gen:
             try:
-                result = await self._image_gen.generate(
-                    prompt=prompt_main,
-                    style=tool_args.get("style"),
-                    size=tool_args.get("size", "1024x1024"),
-                    user_id=user_id,
-                )
-                if result.cost_usd is not None:
-                    await _record_model_cost_usd(
-                        session,
+                async with reserve(session, user_id, IMAGE_USD) as hold:
+                    result = await self._image_gen.generate(
+                        prompt=prompt_main,
+                        style=tool_args.get("style"),
+                        size=tool_args.get("size", "1024x1024"),
                         user_id=user_id,
-                        provider="openrouter",
-                        model=result.model,
-                        call_kind="module",
-                        module_name="graphics",
-                        cost_usd=result.cost_usd,
                     )
+                    await hold.media("openrouter", result.model, "graphics", result.cost_usd)
                 extra["revised_prompt"] = result.revised_prompt
                 extra["generator_model"] = result.model
                 index_text = (
@@ -2739,6 +2696,8 @@ class ChatOrchestratorUseCase:
                     data=result.image_data, mime=mime, ext=ext, extra=extra,
                     index_override=index_text,
                 )
+            except BudgetExceeded:
+                raise
             except Exception as exc:
                 logger.error("Image generation failed: %s", exc)
                 extra["generation_error"] = str(exc)[:500]
@@ -2793,12 +2752,15 @@ class ChatOrchestratorUseCase:
 
         if self._video_gen:
             try:
-                result = await self._video_gen.generate(
-                    prompt=prompt_en,
-                    duration_seconds=duration,
-                    style=style,
-                    resolution=resolution_override,
-                )
+                async with reserve(session, user_id, _estimate_veo_cost_usd(duration)) as hold:
+                    result = await self._video_gen.generate(
+                        prompt=prompt_en,
+                        duration_seconds=duration,
+                        style=style,
+                        resolution=resolution_override,
+                    )
+                    if result.status != "failed":
+                        await hold.media("google", result.model, "video")
                 extra["generator_model"] = result.model
                 extra["video_status"] = result.status
                 if result.status == "completed" and result.video_data:
@@ -2810,6 +2772,8 @@ class ChatOrchestratorUseCase:
                     )
                 extra["poll_url"] = result.poll_url
                 extra["message"] = result.message
+            except BudgetExceeded:
+                raise
             except Exception as exc:
                 logger.error("Video generation failed: %s", exc)
                 extra["generation_error"] = str(exc)[:500]
@@ -2898,24 +2862,22 @@ class ChatOrchestratorUseCase:
                 persona_model=s.kie_music_persona_model,
             )
             try:
-                result = await self._music_gen.submit(req)
+                async with reserve(session, user_id, s.kie_music_estimated_cost_usd) as hold:
+                    result = await self._music_gen.submit(req)
+                    if result.ok and result.task_id:
+                        try:
+                            await register_generation(session, result.task_id, user_id)
+                        finally:
+                            await hold.media("kie.ai", s.kie_music_model, "music_kie")
                 extra["kie_submitted"] = True
                 extra["kie_http_status"] = result.http_status
                 extra["kie_response"] = result.payload
                 if result.ok and result.task_id:
-                    await register_generation(session, result.task_id, user_id)
                     extra["kie_task_id"] = result.task_id
-                    await _record_model_cost_usd(
-                        session,
-                        user_id=user_id,
-                        provider="kie.ai",
-                        model=s.kie_music_model,
-                        call_kind="module",
-                        module_name="music_kie",
-                        cost_usd=s.kie_music_estimated_cost_usd,
-                    )
                 if not result.ok:
                     extra["kie_error"] = (result.error_detail or "")[:1200]
+            except BudgetExceeded:
+                raise
             except Exception as exc:
                 logger.error("KIE music generation failed: %s", exc)
                 extra["kie_error"] = str(exc)[:800]
@@ -2982,14 +2944,17 @@ class ChatOrchestratorUseCase:
                     f"Produce a distinct full song — arrangement variant {variant_index} of {n_variants} "
                     "(different melody, rhythm or energy while preserving the same lyrics and title theme)."
                 )
-                audio_b, cdn_url, trace, err = await self._lyria_music.generate(
-                    title=title,
-                    style=style_full,
-                    lyrics=api_prompt,
-                    instrumental=False,
-                    variation_suffix=suffix,
-                    user_id=user_id,
-                )
+                async with reserve(session, user_id, s.openrouter_lyria_estimated_cost_usd) as hold:
+                    audio_b, cdn_url, trace, err = await self._lyria_music.generate(
+                        title=title,
+                        style=style_full,
+                        lyrics=api_prompt,
+                        instrumental=False,
+                        variation_suffix=suffix,
+                        user_id=user_id,
+                    )
+                    if audio_b and not err:
+                        await hold.media("openrouter", s.openrouter_music_model, "music_lyria")
                 return variant_index, audio_b, cdn_url, trace, err
 
             raw_results = await asyncio.gather(
@@ -3009,15 +2974,6 @@ class ChatOrchestratorUseCase:
                     extra[f"lyria_audio_variant_{variant_index}_bytes"] = len(audio_b)
                     lyria_wav_files.append((variant_index, audio_b))
                     lyria_saved += 1
-                    await _record_model_cost_usd(
-                        session,
-                        user_id=user_id,
-                        provider="openrouter",
-                        model=s.openrouter_music_model,
-                        call_kind="module",
-                        module_name="music_lyria",
-                        cost_usd=s.openrouter_lyria_estimated_cost_usd,
-                    )
             if lyria_traces:
                 extra["lyria_traces_compact"] = lyria_traces
             if lyria_errors:

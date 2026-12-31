@@ -14,11 +14,14 @@ from fastapi import APIRouter, HTTPException, status
 from teacher_helper.adapters.http.deps import ApprovedUser, DbSession
 from teacher_helper.adapters.http.rate_limit import check_rate_limit
 from teacher_helper.adapters.http.schemas import FileResponse, SoundGenerateRequest
+from teacher_helper.config import get_settings
+from teacher_helper.infrastructure.db.budget import reserve
 from teacher_helper.infrastructure.db.file_ops import index_file_content
 from teacher_helper.infrastructure.db.llm_usage import record_langfuse_model_call_sync
 from teacher_helper.infrastructure.db.models import FileAssetORM, FileCategory, FileStatus, ProjectORM
 from teacher_helper.infrastructure.factories import build_sound_generator
 from teacher_helper.infrastructure.storage.factory import get_storage
+from teacher_helper.use_cases.budget import AccountingError, BudgetExceeded
 
 logger = logging.getLogger(__name__)
 
@@ -49,9 +52,13 @@ async def generate_sound(
             raise HTTPException(status.HTTP_404_NOT_FOUND, detail="Projekt nie znaleziony")
 
     try:
-        result = await gen.generate(
-            body.prompt, duration_seconds=body.duration_seconds, mode="sfx",
-        )
+        async with reserve(session, user.id, get_settings().elevenlabs_sfx_estimated_cost_usd) as hold:
+            result = await gen.generate(
+                body.prompt, duration_seconds=body.duration_seconds, mode="sfx",
+            )
+            await hold.media("elevenlabs", result.model, "sound")
+    except (AccountingError, BudgetExceeded):
+        raise
     except TimeoutError as exc:
         logger.warning("ElevenLabs timeout for user=%s: %s", user.id, exc)
         raise HTTPException(
