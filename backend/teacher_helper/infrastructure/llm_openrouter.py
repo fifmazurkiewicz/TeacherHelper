@@ -7,6 +7,7 @@ from typing import Any
 import httpx
 
 from teacher_helper.use_cases.ports import LlmCompletion, ToolCall, ToolDefinition
+from teacher_helper.use_cases.provider_errors import FailureCode, ProviderError
 
 logger = logging.getLogger(__name__)
 
@@ -93,24 +94,33 @@ class OpenRouterLlmClient:
             payload["tool_choice"] = "auto"
 
         url = f"{self._base}/chat/completions"
-        logger.debug("OpenRouter request: model=%s url=%s msgs=%d tools=%d",
-                     self._model, url, len(messages), len(tools or []))
-        async with httpx.AsyncClient(timeout=120.0) as client:
-            r = await client.post(url, json=payload, headers=self._headers())
-        logger.debug("OpenRouter response: status=%d content_length=%d", r.status_code, len(r.content))
-        if r.is_error:
-            detail = r.text[:800] if r.text else r.reason_phrase
-            logger.error("OpenRouter HTTP error %d: %s", r.status_code, detail)
-            raise RuntimeError(f"OpenRouter HTTP {r.status_code}: {detail}")
+        try:
+            async with httpx.AsyncClient(timeout=120.0) as client:
+                response = await client.post(url, json=payload, headers=self._headers())
+        except httpx.TimeoutException:
+            failure = ProviderError(FailureCode.TIMEOUT)
+        except Exception:
+            failure = ProviderError(FailureCode.TRANSPORT)
+        else:
+            if not response.is_success:
+                failure = ProviderError(FailureCode.HTTP, response.status_code)
+            else:
+                try:
+                    return self._parse(response.json())
+                except (ValueError, TypeError, KeyError, IndexError, AttributeError, OverflowError, RecursionError):
+                    failure = ProviderError(FailureCode.INVALID_RESPONSE, response.status_code)
 
-        data = r.json()
-        choices = data.get("choices")
-        if not choices:
-            logger.error("OpenRouter: no choices in response, keys=%s", list(data.keys()))
-            raise RuntimeError(f"OpenRouter: brak pola choices w odpowiedzi. Klucze: {list(data.keys())}")
+        # Raise outside the handler so a transport or decoding error is never chained.
+        logger.error("OpenRouter failure: %s", failure)
+        raise failure
 
-        choice = choices[0]
-        msg = choice.get("message") or {}
+    def _parse(self, data: dict[str, Any]) -> LlmCompletion:
+        if "error" in data or not data.get("choices"):
+            raise ValueError
+        choice = data["choices"][0]
+        if "error" in choice or choice.get("finish_reason") == "error":
+            raise ValueError
+        msg = choice["message"]
         text = self._message_text(msg.get("content"))
         finish = choice.get("finish_reason")
 

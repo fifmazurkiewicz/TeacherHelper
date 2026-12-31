@@ -19,6 +19,10 @@ from teacher_helper.adapters.http import create_app
 from teacher_helper.monitoring import capture_error, init_sentry
 from teacher_helper.use_cases.error_reporting import set_error_reporter
 
+# Request URLs, response reason phrases and headers can contain private data.
+logging.getLogger("httpx").setLevel(logging.WARNING)
+logging.getLogger("httpcore").setLevel(logging.WARNING)
+
 init_sentry("teacherhelper-api", api=True)
 set_error_reporter(capture_error)
 app = create_app()
