@@ -1,3 +1,4 @@
+import { CONTACT_EMAIL } from "@/lib/contact";
 import { useNavigate } from "react-router-dom";
 import { signOut } from "@/lib/api";
 import { ThemeToggle } from "@/components/ThemeToggle";
@@ -29,7 +30,7 @@ export default function PendingApprovalPage({ checking = false, error = null, on
             {error ?? "Administrator musi zaakceptować to konto, zanim będzie można korzystać z asystenta."}
           </p>
           <div>
-            <a className="text-sm text-accent underline" href="mailto:fifmazurkiewicz@gmail.com?subject=TeacherHelper%20-%20pro%C5%9Bba%20o%20akceptacj%C4%99%20konta">Napisz do administratora</a>
+            {CONTACT_EMAIL ? <a className="text-sm text-accent underline" href={`mailto:${CONTACT_EMAIL}?subject=TeacherHelper%20-%20pro%C5%9Bba%20o%20akceptacj%C4%99%20konta`}>Napisz do administratora</a> : null}
           </div>
           <div className="flex flex-col gap-2 sm:flex-row">
             <button
