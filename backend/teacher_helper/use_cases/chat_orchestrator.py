@@ -10,6 +10,7 @@ import uuid
 from dataclasses import dataclass
 from functools import partial
 from typing import Any
+from urllib.parse import urlsplit
 from uuid import UUID
 
 from fastapi import HTTPException
@@ -2923,7 +2924,11 @@ class ChatOrchestratorUseCase:
                                 kie_saved_files.append((idx, mp3_b, url, audio_identity(rec, url)))
                                 kie_saved += 1
                             except Exception as dl_exc:
-                                logger.warning("KIE audio download failed #%s: %s", idx, dl_exc)
+                                logger.warning(
+                                    "KIE audio download failed #%s: task_id=%s host=%s error=%s",
+                                    idx, result.task_id, urlsplit(url).hostname,
+                                    str(dl_exc) if isinstance(dl_exc, ValueError) else type(dl_exc).__name__,
+                                )
                                 dl_errors.append(f"#{idx}: {dl_exc!s:.350}")
                         if dl_errors:
                             extra["kie_download_errors"] = dl_errors
@@ -2937,6 +2942,19 @@ class ChatOrchestratorUseCase:
                     elif st in KIE_TERMINAL_FAIL_STATUSES:
                         break
                     await asyncio.sleep(interval)
+
+        # Metadata only: no prompt, lyrics or audio URL.
+        if not self._music_gen:
+            logger.warning("KIE skipped: KIE_API_KEY is not set")
+        elif not kie_saved:
+            logger.warning(
+                "KIE produced no audio: task_id=%s http=%s status=%s error=%s poll_error=%s",
+                extra.get("kie_task_id"),
+                extra.get("kie_http_status"),
+                extra.get("kie_poll_status"),
+                str(extra.get("kie_error") or "-")[:300],
+                str(extra.get("kie_poll_error") or "-")[:300],
+            )
 
         lyria_errors: list[str] = []
         lyria_traces: list[Any] = []

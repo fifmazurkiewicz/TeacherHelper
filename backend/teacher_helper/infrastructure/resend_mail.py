@@ -9,6 +9,8 @@ async def notify_pending_account(account_email: str) -> None:
     settings = get_settings()
     if not settings.resend_api_key:
         raise RuntimeError("RESEND_API_KEY is not configured")
+    if not settings.resend_mail:
+        raise RuntimeError("RESEND_MAIL is not configured")
     async with httpx.AsyncClient(timeout=5) as client:
         response = await client.post(
             "https://api.resend.com/emails",

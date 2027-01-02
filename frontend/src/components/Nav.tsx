@@ -61,7 +61,7 @@ export function Nav() {
     : null;
 
   return (
-    <header className="relative z-30 shrink-0 border-b border-ink-800/15 bg-white/90 backdrop-blur dark:border-paper-100/10 dark:bg-ink-900/90">
+    <header className="relative z-30 shrink-0 border-b border-ink-800/15 bg-white/90 backdrop-blur-sm dark:border-paper-100/10 dark:bg-ink-900/90">
       <div className="flex h-12 w-full items-center gap-2 px-3 sm:h-14 sm:gap-4 sm:px-4">
         <Link to="/assistant" className="shrink-0 text-sm font-semibold text-accent sm:text-base">
           Teacher Helper

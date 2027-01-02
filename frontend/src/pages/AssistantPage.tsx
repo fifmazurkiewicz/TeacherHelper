@@ -959,7 +959,7 @@ export default function AssistantPage() {
   return (
     <div className="flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-x-hidden text-[0.94rem] sm:text-base">
       {aiDisclosureOpen && (
-        <div className="fixed inset-0 z-[70] flex items-center justify-center overflow-y-auto bg-ink-950/65 p-4" role="dialog" aria-modal="true" aria-labelledby="ai-disclosure-title">
+        <div className="fixed inset-0 z-70 flex items-center justify-center overflow-y-auto bg-ink-950/65 p-4" role="dialog" aria-modal="true" aria-labelledby="ai-disclosure-title">
           <div className="my-auto max-h-[calc(100dvh-2rem)] w-full max-w-lg space-y-4 overflow-y-auto rounded-xl bg-white p-5 dark:bg-ink-900">
             <div>
               <p className="text-xs font-semibold uppercase tracking-wide text-accent">Informacja o AI</p>
@@ -1015,7 +1015,7 @@ export default function AssistantPage() {
                 <button
                   type="button"
                   onClick={() => void loadConversations().catch(() => setConversationsError("Nie udało się wczytać rozmów"))}
-                  className="shrink-0 rounded border border-current px-1.5 py-0.5 font-medium hover:bg-red-500/10"
+                  className="shrink-0 rounded-sm border border-current px-1.5 py-0.5 font-medium hover:bg-red-500/10"
                 >
                   Spróbuj ponownie
                 </button>
@@ -1035,21 +1035,21 @@ export default function AssistantPage() {
                     <input
                       value={renameDraft}
                       onChange={(e) => setRenameDraft(e.target.value)}
-                      className="w-full rounded border border-ink-800/20 bg-white px-2 py-1 text-xs dark:border-paper-100/20 dark:bg-ink-950"
+                      className="w-full rounded-sm border border-ink-800/20 bg-white px-2 py-1 text-xs dark:border-paper-100/20 dark:bg-ink-950"
                       autoFocus
                     />
                     <div className="flex gap-1">
                       <button
                         type="button"
                         onClick={() => void saveRename()}
-                        className="rounded bg-accent px-2 py-0.5 text-xs text-white"
+                        className="rounded-sm bg-accent px-2 py-0.5 text-xs text-white"
                       >
                         OK
                       </button>
                       <button
                         type="button"
                         onClick={() => setRenamingId(null)}
-                        className="rounded border border-ink-800/20 px-2 py-0.5 text-xs dark:border-paper-100/20"
+                        className="rounded-sm border border-ink-800/20 px-2 py-0.5 text-xs dark:border-paper-100/20"
                       >
                         Anuluj
                       </button>
@@ -1074,7 +1074,7 @@ export default function AssistantPage() {
                         setRenamingId(c.id);
                         setRenameDraft(c.title);
                       }}
-                      className="shrink-0 rounded p-1 text-ink-400 opacity-100 hover:bg-paper-100 hover:text-accent sm:opacity-0 sm:group-hover:opacity-100 dark:text-paper-500 dark:hover:bg-ink-800"
+                      className="shrink-0 rounded-sm p-1 text-ink-400 opacity-100 hover:bg-paper-100 hover:text-accent sm:opacity-0 sm:group-hover:opacity-100 dark:text-paper-500 dark:hover:bg-ink-800"
                     >
                       Edytuj
                     </button>
@@ -1083,7 +1083,7 @@ export default function AssistantPage() {
                       title="Usuń"
                       disabled={changingThreads || loadingThread || loading || chatPending != null}
                       onClick={(e) => void removeConversation(c.id, e)}
-                      className="shrink-0 rounded p-1 text-ink-400 opacity-100 hover:bg-red-500/10 hover:text-red-600 sm:opacity-0 sm:group-hover:opacity-100 dark:text-paper-500 dark:hover:text-red-400"
+                      className="shrink-0 rounded-sm p-1 text-ink-400 opacity-100 hover:bg-red-500/10 hover:text-red-600 sm:opacity-0 sm:group-hover:opacity-100 dark:text-paper-500 dark:hover:text-red-400"
                     >
                       ×
                     </button>
@@ -1116,7 +1116,7 @@ export default function AssistantPage() {
           onPointerUp={endSidebarResize}
           onPointerCancel={endSidebarResize}
         >
-          <div className="pointer-events-none absolute inset-y-0 left-1/2 w-px -translate-x-1/2 bg-ink-800/20 transition-colors group-hover:bg-accent/60 group-active:bg-accent dark:bg-paper-100/12" />
+          <div className="pointer-events-none absolute inset-y-0 left-1/2 w-px -translate-x-1/2 bg-ink-800/20 transition-colors group-hover:bg-accent/60 group-active:bg-accent" />
         </div>
         </>
         )}
@@ -1166,14 +1166,14 @@ export default function AssistantPage() {
                   key={msg.id ?? `local-${i}`}
                   className={`min-w-0 rounded-xl px-2.5 py-1.5 text-sm sm:px-3 sm:py-2 ${
                     msg.role === "user"
-                      ? "ms-2 me-0 bg-accent/12 text-ink-900 sm:ms-8 dark:text-paper-100"
+                      ? "ms-2 me-0 text-ink-900 sm:ms-8 dark:text-paper-100"
                       : "ms-0 me-2 border border-ink-800/10 bg-white text-ink-900 sm:me-8 dark:border-paper-100/10 dark:bg-ink-900 dark:text-paper-100"
                   }`}
                 >
-                  <span className="text-[0.65rem] font-semibold uppercase tracking-wide text-ink-500 sm:text-xs dark:text-paper-500">
+                  <span className="text-[0.65rem] font-semibold uppercase tracking-wide text-ink-500 max-sm:leading-5 sm:text-xs dark:text-paper-500">
                     {msg.role === "user" ? "Ty" : "Asystent · Wygenerowane przez AI"}
                   </span>
-                  <pre className="mt-1 min-w-0 whitespace-pre-wrap break-words font-sans">{msg.text}</pre>
+                  <pre className="mt-1 min-w-0 whitespace-pre-wrap wrap-break-word font-sans">{msg.text}</pre>
                   {msg.role === "user" && att && att.length > 0 && (
                     <ul className="mt-2 list-inside list-disc text-xs text-ink-600 dark:text-paper-400">
                       {att.map((a) => (
@@ -1419,7 +1419,7 @@ export default function AssistantPage() {
                         type="button"
                         onClick={() => removeChatAttachment(a.id)}
                         disabled={loading || chatPending != null || uploadBusy || voiceRecording || voiceBusy}
-                        className="shrink-0 rounded px-1 text-ink-500 hover:bg-red-500/10 hover:text-red-600 disabled:opacity-40 dark:text-paper-400"
+                        className="shrink-0 rounded-sm px-1 text-ink-500 hover:bg-red-500/10 hover:text-red-600 disabled:opacity-40 dark:text-paper-400"
                         aria-label={`Usuń ${a.name}`}
                       >
                         ×
@@ -1430,7 +1430,7 @@ export default function AssistantPage() {
               )}
             </div>
             <div className="mx-auto max-w-3xl">
-              <div className="flex min-h-[52px] items-end gap-0.5 rounded-[26px] border border-ink-800/15 bg-white px-1 py-1 shadow-sm sm:min-h-[52px] sm:rounded-[28px] sm:px-1.5 sm:py-1.5 dark:border-paper-100/12 dark:bg-ink-900">
+              <div className="flex min-h-[52px] items-end gap-0.5 rounded-[26px] border border-ink-800/15 bg-white px-1 py-1 shadow-xs sm:min-h-[52px] sm:rounded-[28px] sm:px-1.5 sm:py-1.5 dark:bg-ink-900">
                 <button
                   type="button"
                   onClick={() => fileInputRef.current?.click()}
@@ -1461,7 +1461,7 @@ export default function AssistantPage() {
                   rows={1}
                   placeholder="Wiadomość…"
                   disabled={loadingThread || loading || chatPending != null || uploadBusy || voiceRecording || voiceBusy}
-                  className="min-h-[44px] max-h-[200px] w-0 min-w-0 flex-1 resize-none border-0 bg-transparent px-0.5 py-2.5 text-base text-ink-900 outline-none ring-0 placeholder:text-ink-400 focus:ring-0 sm:min-h-[40px] sm:px-1 sm:py-2 sm:text-sm dark:text-paper-100 dark:placeholder:text-paper-500"
+                  className="min-h-[44px] max-h-[200px] w-0 min-w-0 flex-1 resize-none border-0 bg-transparent px-0.5 py-2.5 text-base text-ink-900 outline-hidden ring-0 placeholder:text-ink-400 focus:ring-0 sm:min-h-[40px] sm:px-1 sm:py-2 sm:text-sm dark:text-paper-100 dark:placeholder:text-paper-500"
                 />
                 <button
                   type="button"

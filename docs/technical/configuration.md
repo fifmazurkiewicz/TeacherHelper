@@ -58,7 +58,7 @@ Twarda wymiana Supabase na Neon. Wartości ustawia właściciel lokalnie; w repo
 | `SYSTEM_INCIDENT_RETENTION_DAYS` | Incydenty operacyjne; domyślnie `365` dni |
 | `VIDEO_GENERATION_ENABLED` | `true` / `false` — flaga Veo |
 | `SKIP_ADMIN_SEED` | `1` na produkcji — pomija seed admina |
-| `ADMIN_EMAILS` | Puste = bez auto-przypisania; np. `fifmazurkiewicz@gmail.com` — tylko te e-maile są adminem (Supabase Auth) |
+| `ADMIN_EMAILS` | Puste = bez auto-przypisania; np. `admin@example.com` — tylko te e-maile są adminem (Supabase Auth) |
 
 #### Frontend (prefiks `VITE_`)
 
@@ -106,13 +106,13 @@ Frontend (`frontend/.env`): `BACKEND_INTERNAL_URL`. Panel admina w SPA: rola adm
 
 ## Langfuse (opcjonalnie)
 
-Backend używa SDK Python `4.15.5`, zgodnego z Langfuse Cloud v4 (wymagane minimum `4.7.0`). Wersję ustala `backend/pyproject.toml`, a CI i Docker korzystają z `backend/uv.lock`. Migracja nie wymaga nowych zmiennych ani migracji bazy. Po wdrożeniu użyj testu administratora i sprawdź obserwację `teacherhelper-admin-test` oraz panel **Action required** w projekcie Langfuse; ustawienia evaluatorów, eksportów i integracji w chmurze nie są zarządzane przez repozytorium.
+Backend używa SDK Python `5.4.0`. Wymaga Langfuse Cloud albo serwera self-hosted co najmniej `4.59.0`. Spany są wysyłane jako OTLP z kompresją gzip (`/api/public/otel/v1/traces`). Wersję ustala `backend/pyproject.toml`, a CI i Docker korzystają z `backend/uv.lock`. Migracja nie wymaga nowych zmiennych ani migracji bazy. Po wdrożeniu użyj testu administratora i sprawdź obserwację `teacherhelper-admin-test` oraz panel **Action required** w projekcie Langfuse; ustawienia evaluatorów, eksportów i integracji w chmurze nie są zarządzane przez repozytorium.
 
 | Zmienna | Opis |
 |---|---|
 | `LANGFUSE_PUBLIC_KEY` | Klucz publiczny projektu Langfuse |
 | `LANGFUSE_SECRET_KEY` | Klucz secret (tylko backend) |
-| `LANGFUSE_HOST` | Domyślnie `https://cloud.langfuse.com` (SDK v4: `base_url`; region US: `https://us.cloud.langfuse.com`) |
+| `LANGFUSE_HOST` | Domyślnie `https://cloud.langfuse.com` (SDK v5: `base_url`; region US: `https://us.cloud.langfuse.com`) |
 
 Obserwacje z backendu mają `environment=production` — w UI Langfuse ustaw filtr Environment na **production** (lub „All”). Test: `POST /v1/admin/alerts/test-langfuse`.
 

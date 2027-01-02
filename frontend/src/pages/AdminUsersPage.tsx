@@ -213,7 +213,7 @@ export default function AdminUsersPage() {
                     value={u.role}
                     disabled={busy}
                     onChange={(e) => void changeRole(u, e.target.value)}
-                    className="w-full max-w-[6.5rem] rounded border border-ink-800/20 bg-paper-50 px-2 py-1.5 text-xs dark:border-paper-100/20 dark:bg-ink-950"
+                    className="w-full max-w-26 rounded-sm border border-ink-800/20 bg-paper-50 px-2 py-1.5 text-xs dark:border-paper-100/20 dark:bg-ink-950"
                   >
                     <option value="teacher">teacher</option>
                     <option value="admin">admin</option>
@@ -251,7 +251,7 @@ export default function AdminUsersPage() {
                         value={editRpm}
                         onChange={(e) => setEditRpm(e.target.value)}
                         placeholder="domyślny"
-                        className="w-full max-w-[6rem] rounded border border-ink-800/20 px-2 py-1 text-xs dark:border-paper-100/20 dark:bg-ink-950"
+                        className="w-full max-w-24 rounded-sm border border-ink-800/20 px-2 py-1 text-xs dark:border-paper-100/20 dark:bg-ink-950"
                       />
                       <div className="flex flex-wrap gap-x-2 gap-y-0.5">
                         <button type="button" onClick={() => void saveRateLimit(u.id)} disabled={busy} className="text-xs text-accent hover:underline">
@@ -295,7 +295,7 @@ export default function AdminUsersPage() {
                         onChange={(e) => setEditCostLimit(e.target.value)}
                         placeholder="0 lub puste"
                         title="0 = brak limitu na konto; puste + Zapisz = domyślny z serwera"
-                        className="w-full max-w-[7rem] rounded border border-ink-800/20 px-2 py-1 text-xs dark:border-paper-100/20 dark:bg-ink-950"
+                        className="w-full max-w-28 rounded-sm border border-ink-800/20 px-2 py-1 text-xs dark:border-paper-100/20 dark:bg-ink-950"
                       />
                       <div className="flex flex-wrap gap-x-2 gap-y-0.5">
                         <button type="button" onClick={() => void saveCostLimit(u.id)} disabled={busy} className="text-xs text-accent hover:underline">

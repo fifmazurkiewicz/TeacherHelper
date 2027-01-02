@@ -17,6 +17,7 @@ const PNG = Buffer.from(
     format: "esm",
     entryNames: "[name]",
     write: false,
+    loader: { ".css": "empty" },
     outdir: "/out",
     define: {
       "import.meta.env": JSON.stringify({ VITE_NEON_AUTH_URL: "https://mock.invalid" }),

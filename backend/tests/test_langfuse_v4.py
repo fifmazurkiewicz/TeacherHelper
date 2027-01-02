@@ -1,5 +1,6 @@
 """Real SDK integration without network access or application credentials."""
 
+import gzip
 import json
 from uuid import UUID, uuid4
 
@@ -91,10 +92,13 @@ def test_chat_completion_emits_generation_with_session(exporter):
     attrs = spans[0].attributes
     assert attrs["session.id"] == str(UUID(int=30))
     assert attrs["langfuse.observation.output"] == "synthetic reply"
+    # SDK v5 koduje każdą wartość metadanych jako JSON; serwer dekoduje ją do pierwotnej postaci.
+    assert json.loads(attrs["langfuse.observation.metadata.conversation_id"]) == str(UUID(int=30))
+    assert json.loads(attrs["langfuse.observation.metadata.call_kind"]) == "chat"
     assert json.loads(attrs["langfuse.observation.usage_details"]) == {"input": 5, "output": 2, "total": 7}
 
 
-def test_default_transport_uses_v4_ingestion(monkeypatch):
+def test_default_transport_sends_gzipped_otlp(monkeypatch):
     from types import SimpleNamespace
 
     import requests
@@ -122,7 +126,7 @@ def test_default_transport_uses_v4_ingestion(monkeypatch):
     )
     try:
         llm_usage.record_langfuse_model_call_sync(
-            observation_name="v4-transport-test",
+            observation_name="v5-transport-test",
             model="synthetic-model",
             provider="synthetic",
             input_data="synthetic input",
@@ -132,11 +136,12 @@ def test_default_transport_uses_v4_ingestion(monkeypatch):
         request = requests_sent[0]
         assert request.url == "https://langfuse.invalid/api/public/otel/v1/traces"
         assert request.headers["x-langfuse-ingestion-version"] == "4"
-        payload = ExportTraceServiceRequest.FromString(request.body)
+        assert request.headers["Content-Encoding"] == "gzip"
+        payload = ExportTraceServiceRequest.FromString(gzip.decompress(request.body))
         names = [
             span.name for resource in payload.resource_spans for scope in resource.scope_spans for span in scope.spans
         ]
-        assert names == ["v4-transport-test"]
+        assert names == ["v5-transport-test"]
     finally:
         if llm_usage._langfuse_singleton is not None:
             llm_usage._langfuse_singleton.shutdown()

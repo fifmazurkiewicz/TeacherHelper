@@ -63,7 +63,7 @@ export default function LoginPage() {
         <ThemeToggle />
       </div>
       <h1 className="mb-6 text-2xl font-bold text-ink-950 dark:text-paper-50">Logowanie</h1>
-      <div className="flex flex-col gap-4 rounded-xl border border-ink-800/15 bg-white p-6 shadow-sm dark:border-paper-100/10 dark:bg-ink-900">
+      <div className="flex flex-col gap-4 rounded-xl border border-ink-800/15 bg-white p-6 shadow-xs dark:border-paper-100/10 dark:bg-ink-900">
         <p className="text-sm text-ink-600 dark:text-paper-400">
           Zaloguj się kontem Google. Pierwsze logowanie zakłada konto, które administrator musi zaakceptować.
         </p>
