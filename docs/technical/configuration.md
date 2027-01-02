@@ -58,7 +58,7 @@ Twarda wymiana Supabase na Neon. Wartości ustawia właściciel lokalnie; w repo
 | `SYSTEM_INCIDENT_RETENTION_DAYS` | Incydenty operacyjne; domyślnie `365` dni |
 | `VIDEO_GENERATION_ENABLED` | `true` / `false` — flaga Veo |
 | `SKIP_ADMIN_SEED` | `1` na produkcji — pomija seed admina |
-| `ADMIN_EMAILS` | Puste = bez auto-przypisania; np. `fifmazurkiewicz@gmail.com` — tylko te e-maile są adminem (Supabase Auth) |
+| `ADMIN_EMAILS` | Puste = bez auto-przypisania; np. `admin@example.com` — tylko te e-maile są adminem (Supabase Auth) |
 
 #### Frontend (prefiks `VITE_`)
 

@@ -2,13 +2,13 @@
 
 ## Goal
 
-Notify `fifmazurkiewicz@gmail.com` once when a newly created, non-admin TeacherHelper account enters the existing approval queue. The administrator can set the existing monthly USD cost limit and accept the account from the existing admin page.
+Notify `admin@example.com` once when a newly created, non-admin TeacherHelper account enters the existing approval queue. The administrator can set the existing monthly USD cost limit and accept the account from the existing admin page.
 
 ## Scope and configuration
 
 - This design is TeacherHelper-only; it does not call another application or shared notification service.
-- Add backend-only `RESEND_API_KEY`, `RESEND_MAIL=fifmazurkiewicz@gmail.com`, and `RESEND_FROM=Powiadomienia <powiadomienia@fmazurkiewicz.dev>` settings. The Resend key is a TeacherHelper-specific sending-only key.
-- Retain `ADMIN_EMAILS=fifmazurkiewicz@gmail.com`. The allowlisted admin remains auto-approved on first profile creation.
+- Add backend-only `RESEND_API_KEY`, `RESEND_MAIL=admin@example.com`, and `RESEND_FROM=Powiadomienia <powiadomienia@fmazurkiewicz.dev>` settings. The Resend key is a TeacherHelper-specific sending-only key.
+- Retain `ADMIN_EMAILS=admin@example.com`. The allowlisted admin remains auto-approved on first profile creation.
 
 ## Flow
 
@@ -16,7 +16,7 @@ The existing user resolution and first-profile creation boundary creates a non-a
 
 Resend failure never blocks login, profile creation, the waiting screen, or the 403 feature gate. Store `pending`, `sent`, or `failed`, a sent timestamp, and a safe error summary. The admin users response exposes that status. The existing admin users page adds a retry action for `failed` or unsent notifications; retry is admin-only and updates the same record. No automatic retry is added.
 
-The existing pending-approval page adds an accessible `mailto:fifmazurkiewicz@gmail.com` link with an app-specific subject. It does not expose feature navigation.
+The existing pending-approval page adds an accessible `mailto:admin@example.com` link with an app-specific subject. It does not expose feature navigation.
 
 ## Data, security, and UI
 

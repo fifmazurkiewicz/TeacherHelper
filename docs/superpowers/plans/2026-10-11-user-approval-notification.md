@@ -12,7 +12,7 @@
 
 ## Global Constraints
 
-- Backend-only `RESEND_API_KEY`, `RESEND_MAIL=fifmazurkiewicz@gmail.com`, and `RESEND_FROM=Powiadomienia <powiadomienia@fmazurkiewicz.dev>`.
+- Backend-only `RESEND_API_KEY`, `RESEND_MAIL=admin@example.com`, and `RESEND_FROM=Powiadomienia <powiadomienia@fmazurkiewicz.dev>`.
 - Reuse installed `httpx`; no Resend SDK and no shared service.
 - A delivery failure never blocks account creation, login, the waiting screen, or the existing 403 gate.
 - Preserve the existing monthly USD limit; do not add a token quota.
@@ -129,7 +129,7 @@ assert retry_as_non_admin.status_code == 403
 
 ```tsx
 expect(screen.getByRole("link", { name: /napisz do administratora/i }))
-  .toHaveAttribute("href", expect.stringContaining("mailto:fifmazurkiewicz@gmail.com"));
+  .toHaveAttribute("href", expect.stringContaining("mailto:admin@example.com"));
 ```
 
 - [ ] **Step 2: Run them**

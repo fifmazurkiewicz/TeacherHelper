@@ -191,7 +191,7 @@ class Settings(BaseSettings):
     # Gdy ustawione — tylko te e-maile mają rolę admin (reszta zdegradowana do teacher przy logowaniu).
     admin_emails: str = ""
     resend_api_key: str | None = None
-    resend_mail: str = "fifmazurkiewicz@gmail.com"
+    resend_mail: str = ""
     resend_from: str = "Powiadomienia <powiadomienia@fmazurkiewicz.dev>"
     default_rate_limit_rpm: int = 100
 

@@ -1,3 +1,4 @@
+import { CONTACT_EMAIL } from "@/lib/contact";
 import { Link } from "react-router-dom";
 import { ThemeToggle } from "@/components/ThemeToggle";
 
@@ -16,7 +17,7 @@ export default function PrivacyPage() {
 
         <section className="space-y-3">
           <h2 className="text-xl font-semibold">Administrator i kontakt</h2>
-          <p>Administratorem Teacher Helper jest Filip Mazurkiewicz. W sprawach prywatności napisz na <a className="text-accent underline" href="mailto:fifmazurkiewicz@gmail.com">fifmazurkiewicz@gmail.com</a>.</p>
+          <p>Administratorem Teacher Helper jest Filip Mazurkiewicz. W sprawach prywatności napisz na {CONTACT_EMAIL ? <a className="text-accent underline" href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a> : "adres kontaktowy podany przez administratora"}.</p>
           <p className="text-sm text-ink-600 dark:text-paper-400">Ten dokument opisuje działanie Teacher Helper pod adresem teacherhelper.fmazurkiewicz.dev.</p>
         </section>
 
@@ -61,7 +62,7 @@ export default function PrivacyPage() {
           </div>
           <div className="space-y-2">
             <h3 className="text-lg font-semibold">Controller and contact</h3>
-            <p>Teacher Helper is controlled by Filip Mazurkiewicz. For privacy matters, contact <a className="text-accent underline" href="mailto:fifmazurkiewicz@gmail.com">fifmazurkiewicz@gmail.com</a>.</p>
+            <p>Teacher Helper is controlled by Filip Mazurkiewicz. For privacy matters, contact {CONTACT_EMAIL ? <a className="text-accent underline" href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a> : "the contact address provided by the administrator"}.</p>
           </div>
           <div className="space-y-2">
             <h3 className="text-lg font-semibold">Data and purposes</h3>
