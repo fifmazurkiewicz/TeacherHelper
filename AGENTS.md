@@ -43,6 +43,12 @@ cd backend && uv run uvicorn teacher_helper.main:app --host 127.0.0.1 --port 808
 cd frontend && npm run lint && npm run build
 ```
 
+### Before each commit
+
+```bash
+git add <files> && bash scripts/check-secrets.sh
+```
+
 ## Graft
 
 Run `npx -y @nanonets/graft check` at the start of work and `npx -y @nanonets/graft build` when it reports no graph or drift. `/graft/` stays git-ignored; `.cursorignore` keeps it out of Cursor indexing. Wiring: `.cursor/mcp.json`, `.codex/config.toml`, `.mcp.json` (agent-toolkit).
