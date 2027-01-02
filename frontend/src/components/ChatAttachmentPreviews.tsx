@@ -94,7 +94,7 @@ export function ImageLightbox({ url, name, onClose }: ImageLightboxProps) {
 
   return createPortal(
     <div
-      className="fixed inset-0 z-[100] flex items-center justify-center bg-black/80 p-4"
+      className="fixed inset-0 z-100 flex items-center justify-center bg-black/80 p-4"
       role="dialog"
       aria-modal="true"
       aria-label={`Powiększony podgląd: ${name}`}
@@ -191,18 +191,18 @@ function PreviewRow({ a, kind, parentOpen, onDownloadFile, downloadingId }: Prev
     const busy = downloadingId === a.id;
     const fmt = audioFormatLabel(a.name, a.mime_type);
     return (
-      <div className="min-w-0 max-w-lg rounded-lg border border-ink-800/12 bg-white/60 p-2.5 dark:border-paper-100/12 dark:bg-ink-900/50">
+      <div className="min-w-0 max-w-lg rounded-lg border bg-white/60 p-2.5 dark:bg-ink-900/50">
         <div className="mb-2 flex min-w-0 items-start justify-between gap-2">
           <p className="min-w-0 flex-1 truncate text-xs font-medium text-ink-800 dark:text-paper-100" title={a.name}>
             {a.name}
           </p>
-          <span className="shrink-0 rounded-md bg-ink-800/8 px-1.5 py-0.5 text-[0.65rem] font-medium uppercase tracking-wide text-ink-500 dark:bg-paper-100/10 dark:text-paper-400">
+          <span className="shrink-0 rounded-md px-1.5 py-0.5 text-[0.65rem] font-medium uppercase tracking-wide text-ink-500 dark:bg-paper-100/10 dark:text-paper-400">
             {fmt}
           </span>
         </div>
         <div className="flex flex-col gap-2 sm:flex-row sm:items-stretch sm:gap-3">
           <audio
-            className="h-9 min-h-[2.25rem] w-full min-w-0 flex-1 [color-scheme:light] sm:max-w-md dark:[color-scheme:dark]"
+            className="h-9 min-h-9 w-full min-w-0 flex-1 scheme-light sm:max-w-md dark:scheme-dark"
             src={url}
             controls
             controlsList="nodownload"
@@ -216,7 +216,7 @@ function PreviewRow({ a, kind, parentOpen, onDownloadFile, downloadingId }: Prev
               disabled={busy}
               onClick={downloadDirect}
               title={`Zapisz „${a.name}” na dysku`}
-              className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-lg border border-accent/45 bg-accent/12 px-3 py-2 text-xs font-semibold text-accent shadow-sm transition-colors hover:bg-accent/20 disabled:cursor-not-allowed disabled:opacity-50 dark:text-accent-muted"
+              className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-lg border border-accent/45 px-3 py-2 text-xs font-semibold text-accent shadow-xs transition-colors hover:bg-accent/20 disabled:cursor-not-allowed disabled:opacity-50 dark:text-accent-muted"
             >
               {busy ? (
                 "Pobieranie…"
@@ -257,7 +257,7 @@ function PreviewRow({ a, kind, parentOpen, onDownloadFile, downloadingId }: Prev
             >
               <button
                 type="button"
-                className="flex h-9 w-9 items-center justify-center rounded-full bg-ink-900/75 text-paper-50 shadow-md backdrop-blur-sm hover:bg-ink-900/90 dark:bg-black/60 dark:hover:bg-black/80"
+                className="flex h-9 w-9 items-center justify-center rounded-full bg-ink-900/75 text-paper-50 shadow-md backdrop-blur-xs hover:bg-ink-900/90 dark:bg-black/60 dark:hover:bg-black/80"
                 title="Powiększ podgląd"
                 aria-label="Powiększ obraz"
                 onClick={() => setLightbox(true)}
@@ -267,7 +267,7 @@ function PreviewRow({ a, kind, parentOpen, onDownloadFile, downloadingId }: Prev
               <button
                 type="button"
                 disabled={downloadingId === a.id}
-                className="flex h-9 w-9 items-center justify-center rounded-full bg-ink-900/75 text-paper-50 shadow-md backdrop-blur-sm hover:bg-ink-900/90 disabled:opacity-50 dark:bg-black/60 dark:hover:bg-black/80"
+                className="flex h-9 w-9 items-center justify-center rounded-full bg-ink-900/75 text-paper-50 shadow-md backdrop-blur-xs hover:bg-ink-900/90 disabled:opacity-50 dark:bg-black/60 dark:hover:bg-black/80"
                 title="Pobierz plik"
                 aria-label="Pobierz obraz"
                 onClick={confirmAndDownload}
@@ -321,7 +321,7 @@ export function ChatAttachmentPreviews({ attachments, onDownloadFile, downloadin
 
   return (
     <details
-      className="mt-2 rounded-lg border border-ink-800/10 bg-ink-800/[0.03] p-0 dark:border-paper-100/10 dark:bg-paper-100/[0.04]"
+      className="mt-2 rounded-lg border border-ink-800/10 bg-ink-800/3 p-0 dark:border-paper-100/10 dark:bg-paper-100/4"
       onToggle={onToggle}
     >
       <summary className="cursor-pointer list-none select-none rounded-lg px-2.5 py-2 text-xs font-medium text-ink-600 [list-style:none] hover:bg-ink-800/5 sm:px-3 dark:text-paper-400 dark:hover:bg-paper-100/5 [&::-webkit-details-marker]:hidden">

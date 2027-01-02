@@ -9,6 +9,7 @@ const esbuild = require("esbuild");
     entryPoints: ["src/main.tsx"],
     bundle: true,
     write: false,
+    loader: { ".css": "empty" },
     outdir: "out",
     define: {
       "import.meta.env": JSON.stringify({ VITE_NEON_AUTH_URL: "https://mock.invalid" }),

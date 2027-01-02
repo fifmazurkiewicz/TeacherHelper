@@ -139,7 +139,7 @@ function IconPause({ className }: { className?: string }) {
 }
 
 const audioListBtnClass =
-  "flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border-0 bg-accent/15 text-accent transition hover:bg-accent/25 focus:outline-none focus:ring-2 focus:ring-accent/40 focus:ring-offset-2 focus:ring-offset-paper-50 dark:text-accent-muted dark:focus:ring-offset-ink-900 disabled:cursor-wait disabled:opacity-70";
+  "flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border-0 bg-accent/15 text-accent transition hover:bg-accent/25 focus:outline-hidden focus:ring-2 focus:ring-accent/40 focus:ring-offset-2 focus:ring-offset-paper-50 dark:text-accent-muted dark:focus:ring-offset-ink-900 disabled:cursor-wait disabled:opacity-70";
 
 type FileListFileThumbProps = {
   f: ApiFile;
@@ -279,7 +279,7 @@ function FileListRasterThumb({ f, onError }: { f: ApiFile; onError: (message: st
     <div ref={ref} className="h-11 w-11 shrink-0 rounded-xl bg-accent/15 text-lg">
       <button
         type="button"
-        className="group flex h-full w-full cursor-zoom-in items-center justify-center overflow-hidden rounded-xl border-0 p-0 focus:outline-none focus:ring-2 focus:ring-accent/50 focus:ring-offset-2 focus:ring-offset-paper-50 disabled:cursor-wait dark:focus:ring-offset-ink-900"
+        className="group flex h-full w-full cursor-zoom-in items-center justify-center overflow-hidden rounded-xl border-0 p-0 focus:outline-hidden focus:ring-2 focus:ring-accent/50 focus:ring-offset-2 focus:ring-offset-paper-50 disabled:cursor-wait dark:focus:ring-offset-ink-900"
         onClick={() => void openOriginal()}
         disabled={opening}
         title="Powiększ"
@@ -345,9 +345,9 @@ function exportFormatsForFile(f: ApiFile): ExportFormat[] {
 }
 
 const cardBase =
-  "rounded-2xl border border-ink-800/12 bg-white shadow-sm dark:border-paper-100/10 dark:bg-ink-900";
+  "rounded-2xl border bg-white shadow-xs dark:border-paper-100/10 dark:bg-ink-900";
 const inputBase =
-  "rounded-xl border border-ink-800/20 bg-paper-50 px-3 py-2.5 text-sm outline-none ring-accent/0 transition focus:ring-2 focus:ring-accent/30 dark:border-paper-100/20 dark:bg-ink-950";
+  "rounded-xl border border-ink-800/20 bg-paper-50 px-3 py-2.5 text-sm outline-hidden ring-accent/0 transition focus:ring-2 focus:ring-accent/30 dark:border-paper-100/20 dark:bg-ink-950";
 
 export default function MaterialsPage() {
   const [projects, setProjects] = useState<Project[]>([]);
@@ -828,7 +828,7 @@ export default function MaterialsPage() {
         onEnded={() => setMaterialsAudioPlaying(false)}
         playsInline
       />
-      <header className="space-y-2">
+      <header className="mt-8 space-y-2">
         <h1 className="text-2xl font-bold tracking-tight text-ink-900 dark:text-paper-50 sm:text-3xl">
           Moje materiały
         </h1>
@@ -916,7 +916,7 @@ export default function MaterialsPage() {
             <button
               type="button"
               onClick={() => setProjectId(LOOSE_FOLDER_ID)}
-              className="flex flex-col items-center rounded-2xl border border-ink-800/12 bg-paper-50/40 p-4 text-center transition hover:border-accent/40 hover:bg-accent/5 dark:border-paper-100/10 dark:bg-ink-950/40"
+              className="flex flex-col items-center rounded-2xl border bg-paper-50/40 p-4 text-center transition hover:border-accent/40 hover:bg-accent/5 dark:border-paper-100/10 dark:bg-ink-950/40"
             >
               <span className="text-4xl leading-none" aria-hidden>
                 {String.fromCodePoint(0x1f4c1)}
@@ -931,7 +931,7 @@ export default function MaterialsPage() {
               return (
                 <div
                   key={p.id}
-                  className="group relative flex flex-col rounded-2xl border border-ink-800/12 bg-paper-50/40 dark:border-paper-100/10 dark:bg-ink-950/40"
+                  className="group relative flex flex-col rounded-2xl border bg-paper-50/40 dark:border-paper-100/10 dark:bg-ink-950/40"
                 >
                   <button
                     type="button"
@@ -948,7 +948,7 @@ export default function MaterialsPage() {
                       {cnt} {plikiLabel(cnt)}
                     </span>
                   </button>
-                  <div className="absolute right-1 top-1 flex gap-0.5 rounded-md bg-white/90 p-0.5 opacity-0 shadow-sm transition group-hover:opacity-100 dark:bg-ink-900/90">
+                  <div className="absolute right-1 top-1 flex gap-0.5 rounded-md bg-white/90 p-0.5 opacity-0 shadow-xs transition group-hover:opacity-100 dark:bg-ink-900/90">
                     <button
                       type="button"
                       onClick={(e) => {
@@ -956,7 +956,7 @@ export default function MaterialsPage() {
                         void openProjectInfo(p.id);
                       }}
                       disabled={busy}
-                      className="rounded px-1.5 py-0.5 text-[0.65rem] font-medium text-ink-600 hover:bg-paper-100 dark:text-paper-400 dark:hover:bg-ink-800"
+                      className="rounded-sm px-1.5 py-0.5 text-[0.65rem] font-medium text-ink-600 hover:bg-paper-100 dark:text-paper-400 dark:hover:bg-ink-800"
                     >
                       Info
                     </button>
@@ -967,7 +967,7 @@ export default function MaterialsPage() {
                         void startDeleteProject(p.id);
                       }}
                       disabled={busy}
-                      className="rounded px-1.5 py-0.5 text-[0.65rem] font-medium text-red-600 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-950/50"
+                      className="rounded-sm px-1.5 py-0.5 text-[0.65rem] font-medium text-red-600 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-950/50"
                     >
                       Usuń
                     </button>
@@ -1070,7 +1070,7 @@ export default function MaterialsPage() {
               </div>
             </div>
 
-            <section className={`${cardBase} min-h-[12rem] p-5`}>
+            <section className={`${cardBase} min-h-48 p-5`}>
             <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
               <div>
                 <h2 className="text-lg font-semibold text-ink-900 dark:text-paper-50">Twoje pliki</h2>
@@ -1175,7 +1175,7 @@ export default function MaterialsPage() {
                       checked={allFilteredSelected}
                       onChange={(e) => toggleSelectAllFiltered(e.target.checked)}
                       disabled={busy}
-                      className="size-4 rounded border-ink-800/30 text-accent focus:ring-accent/40 dark:border-paper-100/30"
+                      className="size-4 rounded-sm border-ink-800/30 text-accent focus:ring-accent/40 dark:border-paper-100/30"
                       aria-label="Zaznacz wszystkie widoczne pliki"
                     />
                     <span>
@@ -1227,7 +1227,7 @@ export default function MaterialsPage() {
                       type="button"
                       disabled={busy || selectedIdsInFiles.length === 0}
                       onClick={() => void startBulkDeleteFiles()}
-                      className="rounded-xl bg-red-600 px-4 py-2 text-xs font-semibold text-white shadow-sm hover:bg-red-700 disabled:opacity-50"
+                      className="rounded-xl bg-red-600 px-4 py-2 text-xs font-semibold text-white shadow-xs hover:bg-red-700 disabled:opacity-50"
                     >
                       Usuń zaznaczone
                     </button>
@@ -1248,7 +1248,7 @@ export default function MaterialsPage() {
                           checked={selectedFileIds.has(f.id)}
                           onChange={(e) => toggleFileSelected(f.id, e.target.checked)}
                           disabled={busy}
-                          className="mt-3 size-4 shrink-0 rounded border-ink-800/30 text-accent focus:ring-accent/40 dark:border-paper-100/30"
+                          className="mt-3 size-4 shrink-0 rounded-sm border-ink-800/30 text-accent focus:ring-accent/40 dark:border-paper-100/30"
                           aria-label={`Zaznacz plik ${f.name}`}
                         />
                         <FileListFileThumb
@@ -1287,16 +1287,16 @@ export default function MaterialsPage() {
                           <button
                             type="button"
                             onClick={() => void onDownload(f.id)}
-                            className="min-h-11 rounded-xl bg-accent px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-accent-dim"
+                            className="min-h-11 rounded-xl bg-accent px-4 py-2 text-sm font-semibold text-white shadow-xs hover:bg-accent-dim"
                           >
                             Pobierz
                           </button>
                         </div>
                         <details className="w-full rounded-xl border border-ink-800/15 dark:border-paper-100/15 sm:w-64">
-                          <summary className="min-h-11 cursor-pointer rounded-xl px-4 py-3 text-sm font-medium text-ink-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent dark:text-paper-300" aria-label={`Więcej opcji: ${f.name}`}>
+                          <summary className="min-h-11 cursor-pointer rounded-xl px-4 py-3 text-sm font-medium text-ink-700 focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-accent dark:text-paper-300" aria-label={`Więcej opcji: ${f.name}`}>
                             Więcej
                           </summary>
-                          <div className="flex flex-col gap-1 border-t border-ink-800/10 p-2 dark:border-paper-100/10 [&>button]:min-h-11 [&>button]:rounded-lg [&>button]:px-3 [&>button]:text-left [&>button]:text-sm [&>button]:focus-visible:outline [&>button]:focus-visible:outline-2 [&>button]:focus-visible:outline-accent">
+                          <div className="flex flex-col gap-1 border-t border-ink-800/10 p-2 dark:border-paper-100/10 [&>button]:min-h-11 [&>button]:rounded-lg [&>button]:px-3 [&>button]:text-left [&>button]:text-sm focus-visible:[&>button]:outline-solid focus-visible:[&>button]:outline-2 focus-visible:[&>button]:outline-accent">
                           {exportFormatsForFile(f).map((fmt) => (
                             <button
                               key={fmt}
@@ -1432,7 +1432,7 @@ export default function MaterialsPage() {
             </p>
             <p className="mt-3 text-sm leading-relaxed text-ink-600 dark:text-paper-400">{pending.summary}</p>
             {pending.impactNote && pending.kind !== "project_create" && (
-              <p className="mt-4 rounded-xl border border-ink-800/12 bg-paper-50 px-3 py-2 text-xs leading-relaxed text-ink-700 dark:border-paper-100/10 dark:bg-ink-950 dark:text-paper-300">
+              <p className="mt-4 rounded-xl border bg-paper-50 px-3 py-2 text-xs leading-relaxed text-ink-700 dark:border-paper-100/10 dark:bg-ink-950 dark:text-paper-300">
                 <strong className="text-ink-800 dark:text-paper-200">API:</strong> {pending.impactNote}
               </p>
             )}
@@ -1455,8 +1455,8 @@ export default function MaterialsPage() {
                 disabled={busy}
                 className={
                   pending.kind === "project_create"
-                    ? "rounded-xl bg-accent px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-accent-dim disabled:opacity-50"
-                    : "rounded-xl bg-red-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-red-700 disabled:opacity-50"
+                    ? "rounded-xl bg-accent px-4 py-2.5 text-sm font-semibold text-white shadow-xs hover:bg-accent-dim disabled:opacity-50"
+                    : "rounded-xl bg-red-600 px-4 py-2.5 text-sm font-semibold text-white shadow-xs hover:bg-red-700 disabled:opacity-50"
                 }
               >
                 {busy ? "…" : "Potwierdzam"}

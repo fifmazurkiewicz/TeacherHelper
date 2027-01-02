@@ -163,7 +163,7 @@ export default function AdminMonitoringPage() {
             {stats && (
               <div className="mt-4 border-t border-ink-800/10 pt-3 dark:border-paper-100/10">
                 <h3 className="mb-2 text-sm font-medium text-ink-700 dark:text-paper-300">
-                  Endpoint <code className="rounded bg-paper-100 px-1 text-xs dark:bg-ink-800">GET /v1/admin/stats</code>
+                  Endpoint <code className="rounded-sm bg-paper-100 px-1 text-xs dark:bg-ink-800">GET /v1/admin/stats</code>
                 </h3>
                 <ul className="grid gap-2 text-sm sm:grid-cols-3">
                   <li>Użytkownicy: <strong>{stats.users}</strong></li>

@@ -2,7 +2,7 @@
 
 ## Stack
 
-React 18, Vite 5, React Router 6, Tailwind CSS.
+React 19, Vite 5, React Router 7, Tailwind CSS 4 (wymaga przeglądarek Safari 16.4+, Chrome 111+, Firefox 128+).
 
 Wcześniejszy stack (Next.js 14 App Router) zastąpiony czystym SPA — brak SSR, prostsza konfiguracja, pełna kontrola nad routingiem.
 
@@ -12,7 +12,6 @@ Wcześniejszy stack (Next.js 14 App Router) zastąpiony czystym SPA — brak SSR
 frontend/
   index.html              # Punkt wejścia HTML (Vite)
   vite.config.ts           # Konfiguracja Vite + proxy /th-api → backend
-  tailwind.config.ts       # Kolory: ink, paper, accent
   postcss.config.mjs
   package.json
   tsconfig.json
@@ -20,7 +19,7 @@ frontend/
   src/
     main.tsx               # ReactDOM.createRoot + BrowserRouter
     App.tsx                 # Routing (Routes/Route)
-    globals.css             # Tailwind base + dark mode
+    globals.css             # Tailwind: kolory (@theme), dark mode, zgodność z domyślnymi v3
     lib/
       api.ts               # Wrapper fetch + JWT token + helpery plików
     components/
